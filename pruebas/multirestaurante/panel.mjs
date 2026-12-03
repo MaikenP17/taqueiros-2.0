@@ -684,6 +684,36 @@ async function escenario(nombre, fn) {
   });
 
   // ---------------------------------------------------------------------------------------------------------
+  await escenario('3b. Plan Basico (modulos.comandas = false): el panel y el historial muestran "Esta seccion no esta activa" y no piden nada; el menu-admin sigue', async () => {
+    estadoServidor.respuestaRestaurante = {
+      id: A.id, slug: 'basico', nombre: 'Casa Basica', zona_horaria: 'America/Bogota', moneda: 'COP',
+      modulos: { pasarela: false, seguimiento: false, comandas: false, impresion: false }, servicio: { estado: 'activo', sirve: true, motivo: null },
+      marca: { colores: {}, colores_zonas: [] }, textos: {}, contacto: {}, ubicacion: null, domicilio: { ofrece: false, tarifas: [] }, pago: { disponible: false }
+    };
+    for (const archivo of ['panel.html', 'historial.html']) {
+      const t0 = marca();
+      const pg = await abrir('basico-' + archivo, URL_N('alfa.localhost') + '/' + archivo);
+      await pg.esperar(`function(){var e=document.getElementById('rp-estado');return e&&e.className==='rp-neutro';}`, 8000, 'mensaje de seccion no activa');
+      const t = await pg.eval(`document.getElementById('rp-estado').innerText`);
+      comprobar(/Esta sección no está activa/i.test(t) && !/Reintentar/i.test(t), `${archivo}: sin el modulo comandas muestra "Esta sección no está activa" (sin boton de reintentar)`, t);
+      comprobar(peticiones(t0, /./).length === 0, `${archivo}: no hizo ninguna peticion a Supabase (ni sesion ni datos)`, JSON.stringify(peticiones(t0, /./).map((l) => l.metodo + ' ' + l.ruta).slice(0, 5)));
+      comprobar(pg.errores.length === 0, `${archivo}: sin errores de JavaScript`, pg.errores.join(' | '));
+    }
+    // Plan "Solo comandas" (pasarela apagada, comandas encendida): el panel y el historial SI cargan
+    estadoServidor.respuestaRestaurante.modulos = { pasarela: false, seguimiento: false, comandas: true, impresion: true };
+    for (const archivo of ['panel.html', 'historial.html']) {
+      const pg = await abrir('solo-comandas-' + archivo, URL_N('alfa.localhost') + '/' + archivo);
+      await loginListo(pg);
+      comprobar(await pg.eval(`!document.getElementById('rp-estado')`), `${archivo}: con comandas encendida (plan "Solo comandas", sin pasarela) NO se bloquea`);
+    }
+    estadoServidor.respuestaRestaurante.modulos = { pasarela: false, seguimiento: false, comandas: false, impresion: false };
+    const menu = await abrir('basico-menu-admin', URL_N('alfa.localhost') + '/menu-admin.html');
+    await loginListo(menu);
+    comprobar(await menu.eval(`!document.getElementById('rp-estado')`), 'menu-admin.html NO se bloquea sin comandas (el dueno sigue editando su menu)');
+    estadoServidor.respuestaRestaurante = null;
+  });
+
+  // ---------------------------------------------------------------------------------------------------------
   const rolVisible = (pg) => pg.eval(`(function(){var e=document.querySelector('[data-pr-rol]');return e && !e.hidden ? e.textContent : null;})()`);
   const aviso = (pg) => pg.eval(`(function(){var e=document.getElementById('loginAviso')||{};var r=document.getElementById('loginError')||{};return ((e.hidden?'':e.textContent)||'') + ((r.textContent)||'');})()`);
   const tokenDe = (pg) => pg.eval(`(function(){var k=Object.keys(localStorage).filter(function(x){return /^sb-.*-auth-token$/.test(x);})[0];return k ? JSON.parse(localStorage.getItem(k)).access_token : null;})()`);
@@ -1431,12 +1461,12 @@ async function escenario(nombre, fn) {
     // las paginas ya no cargan marca.js ni el nombre antiguo del objeto global, y todas piden la version nueva de los scripts
     for (const f of ['panel.html', 'menu-admin.html', 'historial.html', 'index.html', 'pedido.html']) {
       const c = leer(f);
-      comprobar(!/marca\.js/.test(c) && !/TAQUEIROS_SUPABASE|TAQUEIROS_MARCA/.test(c) && /supabase-publico\.js\?v=2/.test(c) && /restaurante-publico\.js\?v=2/.test(c), `${f}: sin marca.js ni el nombre antiguo del objeto global; pide supabase-publico.js?v=2 y restaurante-publico.js?v=2`);
+      comprobar(!/marca\.js/.test(c) && !/TAQUEIROS_SUPABASE|TAQUEIROS_MARCA/.test(c) && /supabase-publico\.js\?v=2/.test(c) && /restaurante-publico\.js\?v=3/.test(c), `${f}: sin marca.js ni el nombre antiguo del objeto global; pide supabase-publico.js?v=2 y restaurante-publico.js?v=3`);
     }
     comprobar(!fs.existsSync(path.join(REPO, 'marca.js')), 'marca.js ya no existe (su unico trabajo lo hace panel-restaurante.js con los datos del servidor)');
     for (const f of ['panel.html', 'menu-admin.html', 'historial.html']) {
       const c = leer(f);
-      comprobar(/<script src="restaurante-publico\.js\?v=2"><\/script>\s*<script src="panel-restaurante\.js\?v=1"><\/script>/.test(c) && /rp-estado/.test(c), `${f}: carga las dos librerias y tiene el telon de carga`);
+      comprobar(/<script src="restaurante-publico\.js\?v=3"><\/script>\s*<script src="panel-restaurante\.js\?v=2"><\/script>/.test(c) && /rp-estado/.test(c), `${f}: carga las dos librerias y tiene el telon de carga`);
       // ningun dato de la marca entra por innerHTML
       const peligrosas = c.split('\n').filter((l) => /innerHTML/.test(l) && /\b(PR\.R|R\.nombre|R\.marca|R\.textos|R\.contacto)\b/.test(l));
       comprobar(peligrosas.length === 0, `${f}: ningun dato del restaurante (nombre, marca, textos) se inserta con innerHTML`, peligrosas.join(' | '));

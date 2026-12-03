@@ -1284,7 +1284,7 @@ if(TEMA_CLARO) document.body.classList.add("tema-claro");
 <script src="supabase-publico.js?v=2"></script>
 
 <!-- Datos del restaurante de este dominio (nombre, logo, colores, textos, WhatsApp, domicilio, pago) -->
-<script src="restaurante-publico.js?v=2"></script>
+<script src="restaurante-publico.js?v=3"></script>
 
 <!-- Texto y claves de las opciones de producto (quitar / extras): una sola copia -->
 <script src="opciones-texto.js?v=1"></script>
@@ -2784,6 +2784,15 @@ async function iniciarPagoWompi(){
         renderStatusBanner();
         closePaymentForm();
         alert(MENSAJE_SERVICIO_SUSPENDIDO);
+        return;
+      }
+
+      // El restaurante ya no tiene el pago en línea (plan Básico): una pestaña vieja seguía mostrándolo. Se esconde y se ofrece WhatsApp
+      if(detalle.motivo === "modulo_no_contratado"){
+        R.pago.disponible = false;
+        aplicarEstadoRestaurante();
+        closePaymentForm();
+        alert(R.contacto.whatsapp ? "Este restaurante recibe los pedidos por WhatsApp. Usa el botón «Pedir por WhatsApp»." : "Este restaurante no recibe pedidos en línea por esta página.");
         return;
       }
 

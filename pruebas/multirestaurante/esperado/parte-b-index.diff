@@ -85,12 +85,14 @@
 +        <button type="button" class="form-submit-btn" id="precioCambioPagar"></button>
 +        <button type="button" class="btn-revisar" id="precioCambioRevisar">Revisar mi pedido</button>
        </div>
-@@ -1219,2 +1288,5 @@ if(TEMA_CLARO) document.body.classList.add("tema-claro");
- 
+@@ -1217,3 +1286,6 @@ if(TEMA_CLARO) document.body.classList.add("tema-claro");
+ <!-- Datos del restaurante de este dominio (nombre, logo, colores, textos, WhatsApp, domicilio, pago) -->
+-<script src="restaurante-publico.js?v=2"></script>
++<script src="restaurante-publico.js?v=3"></script>
++
 +<!-- Texto y claves de las opciones de producto (quitar / extras): una sola copia -->
 +<script src="opciones-texto.js?v=1"></script>
-+
- <script>
+ 
 @@ -1263,2 +1335,25 @@ function esc(t){
  
 +/* Opciones de un producto (quitar ingredientes / extras con precio), tal como las manda /api/menu:
@@ -489,7 +491,19 @@
 +    if(k.ids.length) item.opciones = k.ids.slice();
 +    return item;
    });
-@@ -2495,2 +2797,16 @@ async function iniciarPagoWompi(){
+@@ -2487,2 +2789,11 @@ async function iniciarPagoWompi(){
+ 
++      // El restaurante ya no tiene el pago en línea (plan Básico): una pestaña vieja seguía mostrándolo. Se esconde y se ofrece WhatsApp
++      if(detalle.motivo === "modulo_no_contratado"){
++        R.pago.disponible = false;
++        aplicarEstadoRestaurante();
++        closePaymentForm();
++        alert(R.contacto.whatsapp ? "Este restaurante recibe los pedidos por WhatsApp. Usa el botón «Pedir por WhatsApp»." : "Este restaurante no recibe pedidos en línea por esta página.");
++        return;
++      }
++
+       // El servidor rechaza los pedidos fuera de horario
+@@ -2495,2 +2806,16 @@ async function iniciarPagoWompi(){
        }
 +      /* Opciones que ya no valen (una opcion apagada o borrada: 400) o que no se pudieron confirmar (503). Los dos
 +         traen las listas vacias de 'agotados' (solo las respuestas de la validacion de items las traen). El servidor
@@ -506,7 +520,7 @@
 +        return;
 +      }
        throw new Error(detalle.error || "No se pudo registrar el pedido");
-@@ -2500,2 +2816,22 @@ async function iniciarPagoWompi(){
+@@ -2500,2 +2825,22 @@ async function iniciarPagoWompi(){
  
 +    /* C2 (H5): el servidor manda. Si el total que devolvio no es el que el carrito mostraba (un extra cambio de precio
 +       en los ultimos segundos), NO se abre Wompi en silencio: se le dice al cliente el monto real y elige entre pagarlo
@@ -529,7 +543,7 @@
 +    }
 +
      // Resumen local, solo para poder mostrar la confirmacion si el
-@@ -2513,7 +2849,15 @@ async function iniciarPagoWompi(){
+@@ -2513,7 +2858,15 @@ async function iniciarPagoWompi(){
        fueraDeCobertura: datos.fueraDeCobertura,
 -      items: Object.keys(cart).map(id => {
 -        const p = findProduct(id);
@@ -548,7 +562,7 @@
 +    // Cuando el cliente acepto pagar un total distinto al que veia, la diferencia queda a la vista en la confirmacion
 +    if(ajuste) pedido.ajuste = ajuste;
      RP.guardar(PENDING_ORDER_KEY, pedido);
-@@ -2531,2 +2875,35 @@ async function iniciarPagoWompi(){
+@@ -2531,2 +2884,35 @@ async function iniciarPagoWompi(){
  
 +/* Aviso de precio cambiado: dos botones. Devuelve "pagar" o "revisar". Escape cuenta como "revisar"; tocar fuera
 +   no hace nada (hay que elegir). */
@@ -584,7 +598,7 @@
 +}
 +
  function abrirWidgetWompi(pedido, firma){
-@@ -2579,5 +2956,12 @@ function mostrarConfirmacion(pedido){
+@@ -2579,5 +2965,12 @@ function mostrarConfirmacion(pedido){
    document.getElementById("confirmRef").textContent = "Referencia: " + pedido.referencia;
 -  document.getElementById("confirmSummary").innerHTML = pedido.items.map(it =>
 -    `<div class="line"><span>${esc(it.cantidad)}x ${esc(it.nombre)}</span><span>${formatCOP(it.precio*it.cantidad)}</span></div>`
@@ -600,13 +614,13 @@
 +      '<div class="line"><span>Ajuste de precios</span><span>' + (pedido.ajuste < 0 ? "-" : "") + formatCOP(Math.abs(Number(pedido.ajuste))) + '</span></div>';
 +  }
    document.getElementById("confirmTotal").textContent = formatCOP(pedido.total);
-@@ -2656,3 +3040,4 @@ function enviarPedidoPagadoPorWhatsApp(pedido){
+@@ -2656,3 +3049,4 @@ function enviarPedidoPagadoPorWhatsApp(pedido){
    const tipoTexto = { domicilio:"Domicilio", llevar:"Para llevar", local:"En el local" }[c.tipoPedido] || c.tipoPedido;
 -  const lineas = pedido.items.map(it => `✅ ${it.cantidad}x ${it.nombre} — ${formatCOP(it.precio*it.cantidad)}`);
 +  const lineas = pedido.items.map(it => `✅ ${it.cantidad}x ${it.nombre}${OT.parentesis(it.opciones)} — ${formatCOP(it.precio*it.cantidad)}`);
 +  if(Number(pedido.ajuste)) lineas.push(`✅ Ajuste de precios — ${pedido.ajuste < 0 ? "-" : ""}${formatCOP(Math.abs(Number(pedido.ajuste)))}`);
  
-@@ -3131,4 +3516,9 @@ function renderStatusBanner(){
+@@ -3131,4 +3525,9 @@ function renderStatusBanner(){
      const cierra = hoy && hoy.cierra ? formatHour(String(hoy.cierra)) : "";
 -    pintarBanner(banner, "open", RP.t("banner_abierto_icono"), RP.t("banner_abierto_titulo"),
 -      RP.t("banner_abierto_texto", { cierre: cierra ? " — hoy hasta las " + cierra : "" }));

@@ -5,7 +5,7 @@ const { estadoRestaurante } = require("./_horario.js");
 const { verificarUbicacion, opcionesUbicacion } = require("./_ubicacion.js");
 const { insertarPedido, leerTarifasDomicilio } = require("./_supabase.js");
 const {
-  exigirRestaurante, restauranteFresco, exigirServicio,
+  exigirRestaurante, restauranteFresco, exigirServicio, exigirModulo,
   leerSecretos, modoDePago, secretosWompi
 } = require("./_restaurante.js");
 
@@ -71,6 +71,8 @@ module.exports = async (req, res) => {
     // Se lee el restaurante SIN cache: una suspension rige en el acto.
     const restaurante = await restauranteFresco(restauranteCache);
     if (!exigirServicio(res, restaurante)) return;
+    // Plan Basico: sin modulo 'pasarela' el pedido va solo por WhatsApp y aqui no se registra nada
+    if (!exigirModulo(res, restaurante, "pasarela")) return;
 
     // ---- El restaurante debe estar abierto --------------------
     // Se valida AQUI, no solo en el navegador: cualquiera podria

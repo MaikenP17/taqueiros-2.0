@@ -759,6 +759,35 @@ async function escenario(nombre, fn) {
     comprobar(await b.eval(`localStorage.getItem('seguimiento-v2')`) === null && (await b.eval(`document.getElementById('bannerPedido').classList.contains('show')`)) === false, 'el banner de seguimiento de A no aparece en B (otro origen)');
   });
 
+  await escenario('6b. Pestana vieja: el restaurante paso a Basico (sin pasarela) con la pagina abierta; al pagar se esconde "Pagar en linea" y se ofrece WhatsApp, sin reintentar para siempre', async () => {
+    const a = await abrir('alfa-basico', URL_N('alfa.localhost') + '/');
+    await a.clic('.card[data-id="pizza"] .add-btn');
+    await a.clic('#openCartBtn');
+    await a.clic('#payOnlineBtn');
+    await a.esperar(`function(){return document.getElementById('paymentFormOverlay').classList.contains('open');}`, 5000, 'formulario');
+    await a.escribir('#pf-nombre', 'Cliente de Prueba'); await a.escribir('#pf-telefono', '3001234567'); await a.escribir('#pf-email', 'prueba@example.com');
+    await a.eval(`(function(){var r=document.querySelector('input[name=tipoPedido][value=llevar]');r.checked=true;r.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
+    await a.esperar(`function(){return !document.getElementById('paymentFormSubmitBtn').disabled;}`, 5000, 'boton habilitado');
+    const modulosAntes = (await srv('GET', `restaurantes?id=eq.${A.id}&select=modulos`))[0].modulos;
+    const antes = (await srv('GET', `pedidos?restaurante_id=eq.${A.id}&select=id`)).length;
+    try {
+      await parchear('restaurantes', `id=eq.${A.id}`, { modulos: { pasarela: false, seguimiento: false, comandas: false, impresion: false } });
+      let dialogo = '';
+      await a.eval(`window.alert = function(m){ window.__alerta = String(m); };`);
+      await a.clic('#paymentFormSubmitBtn');
+      await a.esperar(`function(){return !!window.__alerta;}`, 8000, 'aviso');
+      dialogo = await a.eval('window.__alerta');
+      comprobar(/WhatsApp/i.test(dialogo) && !/No pudimos iniciar el pago/i.test(dialogo), 'el aviso manda a WhatsApp (no el "intenta de nuevo" generico)', dialogo);
+      comprobar(await a.eval(`getComputedStyle(document.getElementById('payOnlineBtn')).display`) === 'none'
+        && await a.eval(`getComputedStyle(document.getElementById('whatsappBtn')).display`) !== 'none', '"Pagar en linea" desaparece y "Pedir por WhatsApp" queda');
+      comprobar(!await a.eval(`document.getElementById('paymentFormOverlay').classList.contains('open')`), 'el formulario de pago se cierra');
+      comprobar((await srv('GET', `pedidos?restaurante_id=eq.${A.id}&select=id`)).length === antes, 'el servidor no guardo ningun pedido');
+      comprobar(a.errores.length === 0, 'sin errores de JavaScript', a.errores.join(' | '));
+    } finally {
+      await parchear('restaurantes', `id=eq.${A.id}`, { modulos: modulosAntes });
+    }
+  });
+
   await escenario('8. El almacenamiento del navegador no mezcla restaurantes', async () => {
     // Mismo origen (un solo dominio), pero con datos guardados por OTRO restaurante: se descartan.
     const pg = await pagina('almacen');

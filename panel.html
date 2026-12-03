@@ -908,8 +908,8 @@
         integrity="sha384-Rj26LVGvoeRVR6+mwQmFfcR3QOBEwT+ZmuCWpuiqeTzJpCs0ER4ITAWGb4Hiy3Ok"
         crossorigin="anonymous"></script>
 <script src="supabase-publico.js?v=2"></script>
-<script src="restaurante-publico.js?v=2"></script>
-<script src="panel-restaurante.js?v=1"></script>
+<script src="restaurante-publico.js?v=3"></script>
+<script src="panel-restaurante.js?v=2"></script>
 <script src="datos-restaurante.js?v=1"></script>
 <script src="horario-regla.js?v=1"></script>
 <script src="opciones-texto.js?v=1"></script>
@@ -3182,6 +3182,7 @@ async function copiarComanda(p, boton){
 ========================================================= */
 PR.arrancar({
   tituloBase: "Panel de Comandas",
+  requiereModulo: "comandas",
   alListo: (R) => {
     RID = R.id;
     if(window.TicketComanda) TicketComanda.fijarRestaurante(R.nombre);   // pie del ticket

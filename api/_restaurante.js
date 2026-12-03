@@ -331,6 +331,25 @@ function exigirServicio(res, restaurante, ahora) {
   return null;
 }
 
+/* Un modulo esta activo salvo que el restaurante lo tenga EXPLICITAMENTE en false (la misma regla que usa
+   /api/restaurante para el sitio publico: api/_publico.js, "m[k] !== false"). */
+function moduloActivo(restaurante, nombre) {
+  const m = restaurante && restaurante.modulos && typeof restaurante.modulos === "object" ? restaurante.modulos : {};
+  return m[nombre] !== false;
+}
+
+/* Para los endpoints que SOLO existen si el restaurante contrato ese modulo (hoy: 'pasarela', el cobro en linea).
+   Si esta apagado responde 403 con motivo 'modulo_no_contratado' y devuelve false, sin tocar ningun dato.
+   Un pedido de un restaurante Basico va solo por WhatsApp: el servidor no lo registra ni lo cobra. */
+function exigirModulo(res, restaurante, nombre) {
+  if (moduloActivo(restaurante, nombre)) return true;
+  res.status(403).json({
+    error: "Este restaurante no tiene activo el pago en línea.",
+    motivo: "modulo_no_contratado"
+  });
+  return false;
+}
+
 /* ---------------------------------------------------------------
    SECRETOS (solo el servidor; nada de esto se cachea ni se devuelve)
 --------------------------------------------------------------- */
@@ -408,6 +427,8 @@ module.exports = {
   restauranteFresco,
   restauranteActivo,
   exigirServicio,
+  moduloActivo,
+  exigirModulo,
   invalidarCache,
   leerSecretos,
   modoDePago,

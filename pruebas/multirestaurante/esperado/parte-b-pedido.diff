@@ -3,8 +3,10 @@
 +  /* Opciones del producto (quitar / extras) bajo su nombre */
 +  .linea .it-opc{display:block; margin-top:.15rem; font-size:.8rem; line-height:1.35; color:var(--texto-tenue); overflow-wrap:anywhere;}
    .linea .val{color:var(--texto-tenue); font-variant-numeric:tabular-nums; white-space:nowrap;}
-@@ -281,2 +283,3 @@ if(TEMA_CLARO) document.body.classList.add("tema-claro");
- <script src="restaurante-publico.js?v=2"></script>
+@@ -280,3 +282,4 @@ if(TEMA_CLARO) document.body.classList.add("tema-claro");
+ <script src="supabase-publico.js?v=2"></script>
+-<script src="restaurante-publico.js?v=2"></script>
++<script src="restaurante-publico.js?v=3"></script>
 +<script src="opciones-texto.js?v=1"></script>
  <script>
 @@ -436,4 +439,7 @@ function render(p){

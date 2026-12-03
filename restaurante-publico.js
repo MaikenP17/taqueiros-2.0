@@ -389,6 +389,7 @@
     var e = estado();
     if (!e) return;
     var desconocido = tipo === "desconocido";
+    var sinModulo = tipo === "sin_modulo";
     while (e.firstChild) e.removeChild(e.firstChild);
 
     var caja = document.createElement("div");
@@ -397,13 +398,14 @@
     ic.className = "rp-ic";
     ic.textContent = EMOJI_NEUTRO;
     var h = document.createElement("h1");
-    h.textContent = desconocido ? "Este sitio no está disponible" : "No pudimos cargar la página";
+    h.textContent = desconocido ? "Este sitio no está disponible" : sinModulo ? "Esta sección no está activa" : "No pudimos cargar la página";
     var p = document.createElement("p");
     p.textContent = desconocido
       ? "No encontramos el restaurante que buscas. Revisa que el enlace sea el correcto."
+      : sinModulo ? "Este restaurante no tiene contratada esta parte del servicio."
       : "Estamos teniendo un problema técnico. Intenta de nuevo en unos minutos.";
     caja.appendChild(ic); caja.appendChild(h); caja.appendChild(p);
-    if (!desconocido) {
+    if (!desconocido && !sinModulo) {
       var b = document.createElement("button");
       b.type = "button";
       b.textContent = "Reintentar";
@@ -414,7 +416,7 @@
     }
     e.appendChild(caja);
     e.className = "rp-neutro";
-    document.title = desconocido ? "Sitio no disponible" : "Sin conexión";
+    document.title = desconocido ? "Sitio no disponible" : sinModulo ? "Sección no activa" : "Sin conexión";
   };
 
   RP.normalizar = normalizar;   // para las pruebas

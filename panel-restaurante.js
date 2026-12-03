@@ -14,8 +14,8 @@
 
    COMO SE USA (en este orden, al final del <body>)
      <script src="supabase-publico.js?v=2"></script>
-     <script src="restaurante-publico.js?v=2"></script>
-     <script src="panel-restaurante.js?v=1"></script>
+     <script src="restaurante-publico.js?v=3"></script>
+     <script src="panel-restaurante.js?v=2"></script>
    y en el script de la pagina:
      PR.arrancar({ tituloBase: "Panel de Comandas", alListo: function (R) { ... } });
    El HTML marca lo que muestra la marca:
@@ -201,6 +201,12 @@
       RP.cargar().then(function (R) {
         PR.R = R;
         PR.rid = R.id;
+        /* Plan sin este modulo (p. ej. Basico sin 'comandas'): pantalla neutra, sin pedir sesion ni datos.
+           Es la parte VISIBLE; el acceso a los datos lo siguen limitando la sesion y la RLS. */
+        if (o.requiereModulo && R.modulos && R.modulos[o.requiereModulo] === false) {
+          RP.mostrarNeutral("sin_modulo");
+          return;
+        }
         var fuentes = PR.aplicarMarca(R, o.tituloBase);
         PR.migrarClaves();
         /* El telon se levanta cuando las tipografias llegan (o a los 1,2 s): sin eso se veria un

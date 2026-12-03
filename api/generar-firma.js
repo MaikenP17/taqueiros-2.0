@@ -1,7 +1,7 @@
 const crypto = require("crypto");
 const { buscarPedidoPorReferencia } = require("./_supabase.js");
 const {
-  exigirRestaurante, restauranteFresco, exigirServicio,
+  exigirRestaurante, restauranteFresco, exigirServicio, exigirModulo,
   leerSecretos, modoDePago, secretosWompi
 } = require("./_restaurante.js");
 
@@ -33,6 +33,7 @@ module.exports = async (req, res) => {
 
     const restaurante = await restauranteFresco(restauranteCache);
     if (!exigirServicio(res, restaurante)) return;
+    if (!exigirModulo(res, restaurante, "pasarela")) return;
 
     // El pedido debe ser de ESTE restaurante, estar sin pagar y por ese monto
     const pedido = await buscarPedidoPorReferencia(restaurante.id, String(referencia));

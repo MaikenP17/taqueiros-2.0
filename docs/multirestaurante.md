@@ -3998,3 +3998,53 @@ Línea base real anotada **antes de tocar nada** (árbol limpio en `1fd6c55`) y 
 **Capturas** (390 y 1280 px), carpeta `Recursos\NORTHE-NUEVO\capturas\` (ignorada por git; se regeneran con la prueba), prefijo `superadmin-pulido-`: `auditoria-nombre`, `auditoria-resumen-legible`, `auditoria-detalle-tecnico`, `alta-a-medias`, `alta-paso-bloqueado`, `alta-entrega-confirmada`, `clave-tras-pedir-codigo`, `portapapeles-aviso`, `portapapeles-aviso-mfa` y `secretos-campos`.
 
 **Sin SQL nuevo, sin cambios en `api/`, `supabase/` ni `vercel.json`, siguen 7 de 12 funciones.** Archivos de producción tocados (solo los sirve Vercel a quien abre la pantalla): `superadmin.js`, `superadmin-alta.js`, `superadmin-detalle.js`, `superadmin-lectura.js` y `superadmin.css`.
+
+---
+
+## 25. Plan Básico: pedir solo por WhatsApp (módulos `pasarela` y `comandas` apagados)
+
+**Decisión de Carlos (2026-12-02):** un restaurante Básico recibe el pedido **solo por WhatsApp**: el servidor no lo registra, no lo cobra y no lo sigue. Sin SQL nuevo, sin funciones nuevas de Vercel (siguen 7 de 12).
+
+### 25.1 Qué cambió
+
+| Dónde | Cambio |
+|---|---|
+| `api/_restaurante.js` | `moduloActivo(restaurante, nombre)` y `exigirModulo(res, restaurante, nombre)`. Un módulo está activo salvo que esté **explícitamente en `false`** (la misma regla de `/api/restaurante`, `modulos[k] !== false`). Si no, responde **403 `modulo_no_contratado`** sin tocar ningún dato. |
+| `api/crear-pedido.js`, `api/generar-firma.js` | Después de `exigirServicio`, exigen el módulo `pasarela`. El restaurante se lee **sin caché** (`restauranteFresco`): apagar el módulo rige en el acto. Antes solo se escondía el botón: cualquiera podía llamar a la API directamente. |
+| `panel-restaurante.js` (`PR.arrancar`) y `restaurante-publico.js` (`RP.mostrarNeutral`) | Opción `requiereModulo`. `panel.html` e `historial.html` la usan con `"comandas"`: sin ese módulo muestran «Esta sección no está activa» y **no piden sesión ni datos**. `menu-admin.html` no se bloquea (el dueño sigue editando su menú). |
+| `index.html`, `pedido.html`, paneles | Solo suben la versión de los scripts: `restaurante-publico.js?v=3`, `panel-restaurante.js?v=2`. |
+
+El menú público **no necesitó cambios**: sin `pasarela`, `/api/restaurante` ya manda `pago.disponible = false`, y `index.html` esconde «Pagar en línea» y el seguimiento y deja «Pedir por WhatsApp» (que ya existía).
+
+### 25.2 Límite conocido: el panel se esconde, no se blinda
+El bloqueo del panel es de pantalla. Quien tenga una sesión válida de miembro **sigue pasando por la RLS** de la base, que no mira `modulos` (SQL 10, políticas de `pedidos`). **Corrección tras la revisión (H2):** el alta del restaurante SIEMPRE crea al dueño, así que un Básico sí tiene un usuario con sesión: con ella podría leer y actualizar los pedidos de **su propio** restaurante saltándose la pantalla. No hay fuga entre restaurantes; es usar «comandas» sin pagarlo. Blindarlo sería un SQL nuevo con su reversa (agregar `modulos->>'comandas' is distinct from 'false'` a las políticas de pedidos, con el superadmin exento). Queda pendiente, sin hacer.
+
+### 25.2b Revisión adversaria (Opus 5.5, independiente)
+Sin forma de saltarse la puerta del servidor (Host, caché, tipos raros, rutas alternativas, XSS de la pantalla neutra y datos del panel bloqueado: sin hallazgo). Hallazgos y qué se hizo:
+
+| ID | Sev. | Qué pasó |
+|---|---|---|
+| H1 | Media | **Procedimiento, no código.** El webhook de Wompi NO mira módulos, a propósito: si el cliente ya pagó, el pago debe procesarse. Si se apaga `pasarela`/`comandas` con un pago en vuelo (widget abierto, PSE/Nequi que se aprueba tarde), el pedido queda «nuevo» en un panel bloqueado y, sin CallMeBot, nadie se entera: plata cobrada que el restaurante no ve. **Antes de pasar un restaurante a Básico, revisa que no tenga pedidos `pendiente_pago` recientes ni pedidos «nuevo» sin atender**; y no apagues `pasarela` en horario de pedidos. Pendiente opcional: que la pantalla de superadmin lo avise. |
+| H2 | Baja | Texto de 25.2 corregido (ver arriba). |
+| H3 | Baja | **Corregido:** una pestaña abierta antes del cambio seguía mostrando «Pagar en línea» y, al pagar, reintentaba para siempre. `index.html` trata `modulo_no_contratado` como `servicio_suspendido`: esconde el pago, cierra el formulario y manda a WhatsApp. Prueba nueva: `front.mjs` 6b (detecta quitar la rama). |
+| H4 | Baja | **Corregido (prueba):** `generar-firma` nunca se probaba con la caché «encendida». Ahora sí; detecta que `generar-firma` use la caché en vez de leer fresco. |
+| H5 | Baja | **Corregido (prueba):** `panel.mjs` 3b ahora incluye el plan «Solo comandas» (`pasarela:false, comandas:true`), que debe cargar. Detecta que la condición mire `pasarela` en vez de `comandas`. |
+| H6, H7 | Baja/diseño | Ver 25.3 (corregida). |
+| H8 | Info | `superadmin-detalle.js` y `superadmin-alta.js` muestran los módulos como «verdadero» y no como `!== false`. Hoy las filas nacen con las 4 claves, así que no pasa; si una fila tuviera una clave ausente, se vería apagada y al guardar se escribiría `false`. Sin cambiar. |
+| H9 | Info | `exigirModulo` es genérica pero su mensaje dice «pago en línea». Si se reutiliza para otro módulo, hay que parametrizar el texto. Sin cambiar. |
+| H10 | Info | **Corregido (prueba):** la restauración de B va en `finally` y se fija que `modulos: {pasarela: "false"}` (texto) cuenta como encendido. |
+
+### 25.3 Diseño previsto, NO implementado: módulo opcional «guardar pedidos»
+Para que el Básico pueda guardar sus pedidos más adelante **sin rehacer nada**:
+* Nombre reservado del módulo: `guardar_pedidos`.
+* **Ojo con el valor por defecto:** hoy un módulo que no está escrito cuenta como **encendido**. `guardar_pedidos` tendría que ser lo contrario (apagado salvo `true`), porque si no, todos los restaurantes lo tendrían encendido sin pedirlo. Se haría con un `moduloContratado()` aparte, sin cambiar `moduloActivo`.
+* La puerta sería `pasarela || guardar_pedidos` en `crear-pedido` (para registrar el pedido sin cobrar) y el cliente enviaría el pedido al servidor antes de abrir WhatsApp. `generar-firma` seguiría exigiendo `pasarela`.
+* Faltaría: agregarlo a `MODULOS` de `api/_publico.js` y a `restaurante-publico.js` **con la regla contraria** (`=== true`; ambos usan hoy `!== false` y lo publicarían encendido para todos), a la plantilla de `superadmin-alta.js`, y decidir si se exige seguimiento/panel. **Hace falta SQL nuevo con su reversa:** las funciones `crear_restaurante` y `actualizar_restaurante` (SQL 16) solo aceptan los 4 nombres actuales. `PR.arrancar` con `requiereModulo` también necesitaría su propia regla «solo si es true».
+* **La puerta `pasarela || guardar_pedidos` NO basta (H7):** `crear-pedido` devuelve 500 sin secreto de integridad de Wompi (un Básico no lo tiene) e inserta el pedido como `pendiente_pago`, estado que el panel no muestra y que la limpieza borra a las 24 h. Además sería un endpoint público que escribe en la base sin pago: sin límite de peticiones (pendiente de producción) es una vía de spam. Hay que diseñarlo como una **rama aparte** (sin firma ni secretos, con estado propio y límite de peticiones) y con su propia revisión de seguridad antes de implementarlo.
+
+### 25.4 Pruebas
+* `escenarios-servidor.mjs` (corre dentro de `servidor.mjs`): «PLAN BASICO»: con `pasarela=false`, `crear-pedido` y `generar-firma` dan 403 `modulo_no_contratado`, no cambian pedidos ni configuración, el menú sigue (200), A sigue recibiendo pedidos y `modulos: {}` cuenta como encendido. Detecta (mutación) quitar la puerta de cualquiera de los dos archivos.
+* `panel.mjs`, escenario 3b (más el plan «Solo comandas»): con `comandas=false`, `panel.html` e `historial.html` muestran el aviso, sin botón de reintentar, sin ninguna petición a Supabase y sin errores; `menu-admin.html` carga normal. Detecta quitar `requiereModulo`.
+* `panel.mjs` (versión de scripts `?v=3` y `?v=2`) y `esperado/parte-b-*.diff` regenerados **a propósito**: el único cambio en ellos es ese número de versión.
+* `front.mjs` 6b: pestaña vieja con la pasarela ya apagada: aviso de WhatsApp, «Pagar en línea» desaparece, formulario cerrado y ningún pedido guardado.
+* Línea base antes: servidor 262, planes 11, front 208, panel 414. Después: servidor **263**, planes 11, front **213**, panel **423**, vista-previa 57, config-publica 52, textos-visibles 10, dominios 35, opciones 77 y las 9 pruebas `*.test.js`, todo en cero fallas.

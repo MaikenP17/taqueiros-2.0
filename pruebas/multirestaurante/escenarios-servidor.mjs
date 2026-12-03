@@ -659,6 +659,42 @@ export async function correrEscenarios(opts) {
       R.invalidarCache();
       return es(a.status === 200, a.status + JSON.stringify(a.cuerpo));
     });
+    await T('PLAN BASICO (modulos.pasarela = false): crear-pedido y generar-firma responden 403 "modulo_no_contratado" y no guardan nada; A (con pasarela) sigue igual', async () => {
+      // Un pedido de B ya creado ANTES de apagar el modulo, para probar tambien generar-firma
+      const previo = await crearPedidoEn(hB, B, [{ id: 'taco', cantidad: 1, precio: 20000 }]);
+      const antes = await contarPedidos(B);
+      const cfgAntes = JSON.stringify(await leer('configuracion', `restaurante_id=eq.${B.id}&select=*`));
+      R.invalidarCache(); await pedirMenu(hB);          // B queda en la cache con el modulo ENCENDIDO
+      await parchear('restaurantes', `id=eq.${B.id}`, { modulos: { pasarela: false, seguimiento: false, comandas: false, impresion: false } });
+      // el cambio debe regir en el acto, aunque la cache lo tenga encendido
+      const r = await crearPedidoEn(hB, B, [{ id: 'taco', cantidad: 1, precio: 20000 }]);
+      // generar-firma se prueba con la cache de B "encendida" de verdad (el crear-pedido de arriba la habia invalidado)
+      await parchear('restaurantes', `id=eq.${B.id}`, { modulos: { pasarela: true, seguimiento: false, comandas: false, impresion: false } });
+      R.invalidarCache(); await pedirMenu(hB);
+      await parchear('restaurantes', `id=eq.${B.id}`, { modulos: { pasarela: false, seguimiento: false, comandas: false, impresion: false } });
+      const f = await invocar(M.firma, { metodo: 'POST', host: hB, cuerpo: { referencia: previo.cuerpo.referencia, montoEnCentavos: previo.cuerpo.total * 100, modo: 'test' } });
+      const menu = await pedirMenu(hB);
+      const a = await crearPedidoEn(hA, A, [{ id: 'taco', cantidad: 1, precio: 10000 }]);
+      const despues = await contarPedidos(B);
+      const cfgDespues = JSON.stringify(await leer('configuracion', `restaurante_id=eq.${B.id}&select=*`));
+      // los modulos que NO estan escritos cuentan como encendidos (misma regla que /api/restaurante); un valor raro ("false" como texto) tambien
+      let sinClaves, comoTexto;
+      try {
+        await parchear('restaurantes', `id=eq.${B.id}`, { modulos: {} });
+        R.invalidarCache();
+        sinClaves = await crearPedidoEn(hB, B, [{ id: 'taco', cantidad: 1, precio: 20000 }]);
+        await parchear('restaurantes', `id=eq.${B.id}`, { modulos: { pasarela: 'false' } });
+        R.invalidarCache();
+        comoTexto = await crearPedidoEn(hB, B, [{ id: 'taco', cantidad: 1, precio: 20000 }]);
+      } finally {
+        await parchear('restaurantes', `id=eq.${B.id}`, { modulos: { pasarela: true, seguimiento: true, comandas: true, impresion: true } });
+        R.invalidarCache();
+      }
+      return es(previo.status === 200 && r.status === 403 && r.cuerpo.motivo === 'modulo_no_contratado'
+        && f.status === 403 && f.cuerpo.motivo === 'modulo_no_contratado' && !f.cuerpo.firma
+        && antes === despues && cfgAntes === cfgDespues && menu.status === 200 && a.status === 200 && sinClaves.status === 200 && comoTexto.status === 200,
+        `${r.status} ${JSON.stringify(r.cuerpo)} firma ${f.status} ${antes}/${despues} menu ${menu.status} A ${a.status} sinClaves ${sinClaves.status}`);
+    });
     await T('VENCIDO mas alla de la gracia: 403; en gracia todavia recibe pedidos', async () => {
       const dia = (n) => new Date(dateNowReal() - n * 86400000).toISOString().slice(0, 10);
       await parchear('restaurantes', `id=eq.${B.id}`, { vigente_hasta: dia(30), dias_gracia: 5 });
