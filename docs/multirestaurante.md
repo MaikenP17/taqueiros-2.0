@@ -485,7 +485,7 @@ sobre funciones; si `postgres` puede crear políticas sobre `storage.objects` (s
    la prueba.
 6. **Secretos en texto en la base.** Protegidos por RLS sin políticas y revocados a clientes, pero visibles para
    quien tenga la llave secreta o acceso al panel de Supabase. Más adelante conviene Supabase Vault o cifrado.
-7. **Registro público de Auth:** ya se desactivó. Aunque se reactivara, una cuenta sin membresía no ve ni escribe
+7. **Registro público de Auth:** ya se desactivó (confirmado en el panel el 2026-12-02: «Allow new users to sign up» apagado; ese día también se subió la contraseña mínima a 12 con minúsculas, mayúsculas y números y se revisaron los límites y el TOTP: ver 23.9). Aunque se reactivara, una cuenta sin membresía no ve ni escribe
    nada (probado), salvo que exista un trigger en `auth.users` que la meta en `personal`/`miembros`: el SQL 10 se
    niega a correr si lo encuentra.
 8. **Superadmin = acceso a todos los clientes.** Agrégalo solo cuando lo necesites y con 2FA.
