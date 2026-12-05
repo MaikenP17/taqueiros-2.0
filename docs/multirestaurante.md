@@ -4048,3 +4048,33 @@ Para que el Básico pueda guardar sus pedidos más adelante **sin rehacer nada**
 * `panel.mjs` (versión de scripts `?v=3` y `?v=2`) y `esperado/parte-b-*.diff` regenerados **a propósito**: el único cambio en ellos es ese número de versión.
 * `front.mjs` 6b: pestaña vieja con la pasarela ya apagada: aviso de WhatsApp, «Pagar en línea» desaparece, formulario cerrado y ningún pedido guardado.
 * Línea base antes: servidor 262, planes 11, front 208, panel 414. Después: servidor **263**, planes 11, front **213**, panel **423**, vista-previa 57, config-publica 52, textos-visibles 10, dominios 35, opciones 77 y las 9 pruebas `*.test.js`, todo en cero fallas.
+
+---
+
+## 26. Blindar los pedidos según el módulo «comandas» (SQL 20) — APLICADO en la base real el 2026-12-05
+
+Cierra el límite de 25.2: hasta ahora el módulo `comandas` solo escondía la pantalla del panel. Con este SQL la **base** niega el acceso a `pedidos` a quien no sea superadmin si su restaurante tiene `comandas` en `false`.
+
+### 26.1 Qué se agrega
+* `supabase/20-blindar-comandas.sql` (atómico, repetible, 11 comprobaciones) y `supabase/20-revertir.sql` (deja las 4 políticas idénticas a las del SQL 10; comprobado letra por letra).
+* `public.mis_restaurantes_con_modulo(modulo text) returns setof uuid`: los restaurantes donde quien pregunta es miembro activo y que tienen ese módulo activo (activo salvo `false` explícito: misma regla que el servidor y el sitio). **Función normal** (sin `SECURITY DEFINER`, `search_path` vacío, sin `EXECUTE` para anon): solo ve lo que la RLS ya le deja ver.
+* Las 4 políticas `mr_pedidos_*` (select, insert, update, delete) con las mismas reglas de antes más `restaurante_id in (select mis_restaurantes_con_modulo('comandas'))`. El superadmin queda exento; el servidor (llave de servicio) no pasa por las políticas.
+
+### 26.2 Revisión adversaria (Opus 5.5, independiente): veredicto «seguro, con cambios»
+Sin huecos ni regresiones para restaurantes con `comandas` encendida (RPC del panel idénticas antes y después). Cambios hechos:
+
+| ID | Qué se encontró | Qué se hizo |
+|---|---|---|
+| H1 (Media) | La primera versión usaba `modulo_activo(restaurante_id, ...)`, que se recalcula **por fila**: con 20.000 pedidos el historial pasaba de 434 ms a 4.607 ms. | Cambiada por `mis_restaurantes_con_modulo` usada como subconsulta (se calcula UNA vez). Medido: 467 ms sin el SQL 20 → **14 ms** con él. |
+| H2 (Baja) | La función `SECURITY DEFINER` hacía fallar al volver a correr los SQL 12, 16 y 19 («ninguna función SECURITY DEFINER desconocida»). | Ya no es `SECURITY DEFINER`: se verificó que 12, 16, 19 y 15 se pueden volver a correr con el 20 puesto. (El 13 falla al repetirse después del 16 **con o sin** el 20: es anterior y no tiene que ver.) |
+| H3 | El encabezado decía que `reclamar_impresion` y `registrar_reimpresion` eran definer y seguirían reimprimiendo lo viejo. Es falso: corren con los permisos de quien llama, así que un restaurante sin comandas recibe 42501. | Encabezado corregido. |
+| H4/H5 | La prueba dejaba sobrevivir 7 de 25 mutaciones; `UPDATE`/`DELETE` **sin WHERE** no leen columnas y se saltan la política de SELECT. | Pruebas nuevas: sin WHERE, cocina no inserta, cajero no borra, estado fuera de la lista, miembro inactivo, dueño de dos restaurantes, atomicidad. Cada política debe llevar el módulo (la comprobación 6 del SQL lo exige por política). |
+| H6–H10 | `SQL20_ARCHIVO` unificado a ruta completa; la comprobación exige `search_path` vacío; `seguimiento` y `buscar_mis_pedidos` siguen públicas a propósito; los eventos DELETE de Realtime no se filtran por RLS (ya pasaba antes); **nunca volver a correr el SQL 10 después del 20** (recrea las políticas sin el módulo); aplicarlo fuera del horario de servicio (bloquea `pedidos` un instante). | Anotado en el encabezado del SQL. |
+
+### 26.3 Pruebas
+`pruebas/multirestaurante/sql20.mjs` (39 pruebas, roles reales anon/authenticated/service_role) y `fake-supabase.mjs` ahora aplica el SQL 20 (`SQL20_NO=1` lo omite), de modo que servidor 263, panel 423, front 213, planes 11, rls 237, endurecer 426, sql16 48, sql19 44, superadmin 84, opciones 77 y hallazgos 32 corren **con el 20 puesto**, todo en cero fallas.
+
+### 26.4 Cómo se aplicó (hecho el 2026-12-05, de madrugada, con OK de Carlos)
+1. `node supabase/exportar-respaldo.mjs` y copiar la carpeta fuera del repo. 2. Fuera del horario de servicio, pegar el archivo en el SQL Editor con «Run without RLS»: deben salir **11 filas en OK** (la última, informativa, dice cuántos restaurantes tienen `comandas` apagada). 3. Verificar que el panel de The Northe Burgers sigue viendo y actualizando pedidos. 4. Si algo falla: `supabase/20-revertir.sql`.
+
+**Resultado real (2026-12-05):** respaldo hecho antes (`respaldos/2026-12-05_01-05-23`, copiado fuera del repo). Ojo: el respaldo siempre da 1 aviso, `auditoria_superadmin` con 403, **a propósito** (esa tabla es solo de agregar y ni la llave de servicio la lee; el aviso del script es esperado). SQL 20 corrido en el SQL Editor: **11 filas en OK**; la informativa dio 1 restaurante con `comandas` apagada (`prueba-ensayo-basico`, el de prueba del plan Básico). Después: `/api/restaurante`, `/api/menu` y `/api/estado` responden 200 y The Northe Burgers sigue con `comandas: true`. **Paso 3 verificado (2026-12-05):** con la sesión de Carlos, el historial lee pedidos viejos y el pedido de prueba #049 (Big Norte «sin salsa rosa», pagado $26.000 con Wompi sandbox) entró al panel, pasó a «En preparación» y siguió ahí tras recargar: lectura y escritura funcionan con el SQL 20 puesto. Esto además cubre la prueba física de un pedido con Wompi sandbox con opciones; falta la impresión real en la térmica.
