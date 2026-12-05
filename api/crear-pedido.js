@@ -64,6 +64,12 @@ module.exports = async (req, res) => {
   const restauranteCache = await exigirRestaurante(req, res);
   if (!restauranteCache) return;
 
+  // Pedido digitado a mano en el mostrador (panel, con sesion de dueno o cajero): rama aparte, ver api/_mostrador.js.
+  // Sin sesion valida responde 401 sin tocar nada; el pedido publico de abajo no cambia.
+  if (req.body && req.body.origen === "mostrador") {
+    return require("./_mostrador.js").manejarMostrador(req, res, restauranteCache);
+  }
+
   try {
     const { cliente, items, modo } = req.body || {};
 

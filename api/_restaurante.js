@@ -341,10 +341,10 @@ function moduloActivo(restaurante, nombre) {
 /* Para los endpoints que SOLO existen si el restaurante contrato ese modulo (hoy: 'pasarela', el cobro en linea).
    Si esta apagado responde 403 con motivo 'modulo_no_contratado' y devuelve false, sin tocar ningun dato.
    Un pedido de un restaurante Basico va solo por WhatsApp: el servidor no lo registra ni lo cobra. */
-function exigirModulo(res, restaurante, nombre) {
+function exigirModulo(res, restaurante, nombre, mensaje) {
   if (moduloActivo(restaurante, nombre)) return true;
   res.status(403).json({
-    error: "Este restaurante no tiene activo el pago en línea.",
+    error: mensaje || "Este restaurante no tiene activo el pago en línea.",
     motivo: "modulo_no_contratado"
   });
   return false;

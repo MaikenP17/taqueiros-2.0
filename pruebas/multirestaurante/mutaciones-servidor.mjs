@@ -114,6 +114,37 @@ m('crear-pedido: el horario es el de Taqueiros', 'crear-pedido.js', 'await estad
 m('crear-pedido: no revisa el servicio', 'crear-pedido.js', 'if (!exigirServicio(res, restaurante)) return;', '');
 m('crear-pedido: usa el restaurante en cache (una suspension tarda en regir)', 'crear-pedido.js', 'const restaurante = await restauranteFresco(restauranteCache);', 'const restaurante = restauranteCache;');
 m('crear-pedido: el ambiente guardado es el que dice el navegador', 'crear-pedido.js', 'wompi_ambiente: modoCobro === "produccion" ? "prod" : "test"', 'wompi_ambiente: modo === "produccion" ? "prod" : "test"');
+
+// Pedidos de mostrador (docs 27): dinero y permisos
+m('mostrador: la rama no se activa (origen mostrador cae al pedido web)', 'crear-pedido.js', 'req.body.origen === "mostrador"', 'false');
+m('mostrador: sin sesion igual registra', '_mostrador.js', 'if (!usuario) {', 'if (false) {');
+m('mostrador: cualquier miembro puede cobrar (la cocina tambien)', '_mostrador.js', 'if (!ROLES_QUE_COBRAN.includes(rol)) {', 'if (false) {');
+m('mostrador: la cocina entra como cajero', '_mostrador.js', 'const ROLES_QUE_COBRAN = ["dueno", "cajero"];', 'const ROLES_QUE_COBRAN = ["dueno", "cajero", "cocina"];');
+m('mostrador: un miembro inactivo sigue cobrando', '_mostrador.js', '`user_id=eq.${usuarioId}&activo=is.true&select=rol&limit=1`', '`user_id=eq.${usuarioId}&select=rol&limit=1`');
+m('mostrador: el rol se busca en el restaurante de Taqueiros', '_mostrador.js', 'rolActivo(restaurante.id, usuario.id)', `rolActivo("${TAQ}", usuario.id)`);
+m('mostrador: no revisa el servicio suspendido', '_mostrador.js', 'if (!exigirServicio(res, restaurante)) return;', '');
+m('mostrador: no revisa el modulo comandas', '_mostrador.js', 'if (!exigirModulo(res, restaurante, "comandas", "Este restaurante no tiene activo el panel de comandas.")) return;', '');
+m('mostrador: usa el restaurante en cache', '_mostrador.js', 'await restauranteFresco(restauranteCache)', 'restauranteCache');
+m('mostrador: acepta una clave que no es UUID', '_mostrador.js', 'if (typeof clave !== "string" || !UUID.test(clave)) {', 'if (typeof clave !== "string") {');
+m('mostrador: el reintento devuelve el pedido de OTRA persona', '_mostrador.js', 'if (previo.creado_por === usuario.id) {', 'if (true) {');
+m('mostrador: el reintento de la misma clave se revisa de entrada', '_mostrador.js', 'const previo = await buscarPedidoPorReferencia(restaurante.id, referencia);', 'const previo = null;', { equivalente: 'la referencia es unica en la base: sin la revision de entrada, el insert choca (409) y el catch devuelve el mismo pedido; solo cambia que se valida dos veces' });
+m('mostrador: SIN idempotencia (ni de entrada ni al chocar el insert)', '_mostrador.js', 'const previo = await buscarPedidoPorReferencia(restaurante.id, referencia);', 'const previo = null;', { tambien: ['_mostrador.js', 'if (otro && otro.creado_por === usuario.id) {', 'if (false) {'] });
+m('mostrador: acepta una forma de pago inventada', '_mostrador.js', 'if (!FORMAS_DE_PAGO.includes(pago)) {', 'if (false) {');
+m('mostrador: acepta cualquier tipo de pedido (domicilio sin direccion)', '_mostrador.js', 'if (!TIPOS_MOSTRADOR.includes(tipoPedido)) {', 'if (false) {');
+m('mostrador: acepta telefonos invalidos', '_mostrador.js', 'if (telefono && !', 'if (false && !');
+m('mostrador: acepta pedidos con cientos de lineas', '_mostrador.js', 'if (Array.isArray(items) && items.length > MAX_LINEAS) {', 'if (false) {');
+m('mostrador: no valida los productos contra el menu', '_mostrador.js', 'const revision = await validarItems(restaurante.id, items);', 'const revision = { ok: true, items: Array.isArray(items) ? items : [], subtotal: Array.isArray(items) ? items.reduce((s, i) => s + i.precio * i.cantidad, 0) : 0 };');
+m('mostrador: valida los productos contra el menu de Taqueiros', '_mostrador.js', 'validarItems(restaurante.id, items)', `validarItems("${TAQ}", items)`);
+m('mostrador: el total que vio el cajero no se compara con el real', '_mostrador.js', 'Number(mostrado) !== subtotal', 'false');
+m('mostrador: acepta un total en cero', '_mostrador.js', 'if (!(subtotal > 0)) {', 'if (false) {', { equivalente: 'defensa en capas: validarItems ya rechaza un pedido sin productos y cada linea cuesta mas de cero' });
+m('mostrador: el pedido se guarda en Taqueiros', '_mostrador.js', 'insertarPedido(restaurante.id, {', `insertarPedido("${TAQ}", {`);
+m('mostrador: el pedido nace pendiente de pago', '_mostrador.js', 'estado_pago: "aprobado",', 'estado_pago: "pendiente",');
+m('mostrador: el pedido no queda como mostrador (origen web)', '_mostrador.js', 'origen: "mostrador",', 'origen: "web",');
+m('mostrador: no guarda la forma de pago', '_mostrador.js', 'pago_local: pago,', 'pago_local: null,');
+m('mostrador: no guarda quien lo creo', '_mostrador.js', 'creado_por: usuario.id', 'creado_por: null');
+m('mostrador: el total lo manda el navegador', '_mostrador.js', 'total: subtotal,', 'total: Number(req.body.total) || subtotal,');
+m('mostrador: cobra domicilio', '_mostrador.js', 'costo_domicilio: 0,', 'costo_domicilio: 5000,');
+m('mostrador: la referencia no lleva el prefijo MOS-', '_mostrador.js', 'const referencia = "MOS-" + clave.toLowerCase();', 'const referencia = clave.toLowerCase();');
 m('crear-pedido: la firma usa el secreto de entorno', 'crear-pedido.js', 'secretosWompi(restaurante, secretos, modoCobro).integridad', 'process.env.WOMPI_INTEGRITY_SECRET_TEST');
 m('crear-pedido: el restaurante sale del cuerpo', 'crear-pedido.js', 'const restauranteCache = await exigirRestaurante(req, res);\n  if (!restauranteCache) return;',
   'const restauranteCache = (req.body && req.body.restaurante_id) ? await S_porId(req.body.restaurante_id) : await exigirRestaurante(req, res);\n  if (!restauranteCache) return;',

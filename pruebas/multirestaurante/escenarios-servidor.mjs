@@ -2003,6 +2003,161 @@ export async function correrEscenarios(opts) {
       return es(r.status === 200, r.status);
     });
 
+    /* ---- pedidos de MOSTRADOR (api/_mostrador.js, docs 27): se digitan en el panel y se cobran en el local ---- */
+    grupo('mostrador');
+    let hay21 = true;
+    try { await leer('pedidos', 'select=origen&limit=1'); } catch (e) { hay21 = false; }
+    if (!hay21) {
+      await T('MOSTRADOR: se omite (el SQL 21 todavia no esta aplicado en esta base)', async () => es(true));
+    } else {
+      const cocinaA = await usuario('cocina-a');
+      await insertar('miembros', [{ user_id: cocinaA.id, restaurante_id: A.id, rol: 'cocina', activo: true }]);
+      const nuevaClave = () => crypto.randomUUID();
+      const mostrador = (host, token, extra = {}) => invocar(M.crear, {
+        metodo: 'POST', host, ruta: '/api/crear-pedido', headers: token ? { authorization: 'Bearer ' + token } : {},
+        cuerpo: Object.assign({ origen: 'mostrador', clave: nuevaClave(), pago: 'efectivo', cliente: { tipoPedido: 'local' }, items: [{ id: 'taco', cantidad: 2, precio: 10000 }] }, extra)
+      });
+      const pedidosMostrador = async (r) => leer('pedidos', `restaurante_id=eq.${r.id}&origen=eq.mostrador&select=*&order=id.asc`);
+
+      await T('MOSTRADOR sin sesion o con un token falso: 401 y no se guarda nada (tampoco un pedido publico a medias)', async () => {
+        const antes = await contarPedidos(A);
+        const a = await mostrador(hA, null); const b = await mostrador(hA, 'token-invalido');
+        return es(a.status === 401 && b.status === 401 && (await contarPedidos(A)) === antes, `${a.status} ${b.status}`);
+      });
+      await T('MOSTRADOR: la cocina, un dueno desactivado, el dueno de OTRO restaurante y alguien sin membresia reciben 403 y no guardan nada', async () => {
+        const antes = await contarPedidos(A);
+        const r = [await mostrador(hA, cocinaA.token), await mostrador(hA, duenoInactivoA.token), await mostrador(hA, duenoB.token), await mostrador(hA, sinMembresia.token)];
+        return es(r.every((x) => x.status === 403) && (await contarPedidos(A)) === antes, r.map((x) => x.status).join(' '));
+      });
+      let primera;
+      await T('MOSTRADOR: el dueno registra un pedido: 200, queda NUEVO y PAGADO en el local, con el precio del servidor', async () => {
+        const clave = nuevaClave();
+        const r = await mostrador(hA, duenoA.token, { clave, items: [{ id: 'taco', cantidad: 2 }] });
+        const p = await pedidoDe(A, 'MOS-' + clave);
+        primera = { clave, r, p };
+        return es(r.status === 200 && r.cuerpo.ok === true && r.cuerpo.yaRegistrado === false && r.cuerpo.total === 20000 && r.cuerpo.numero > 0
+          && p && p.estado === 'nuevo' && p.estado_pago === 'aprobado' && p.origen === 'mostrador' && p.pago_local === 'efectivo' && p.creado_por === duenoA.id
+          && p.total === 20000 && p.subtotal === 20000 && p.costo_domicilio === 0 && p.pagado_en && p.cliente_nombre === 'Mostrador' && p.tipo_pedido === 'local'
+          && p.wompi_transaction_id === null && p.restaurante_id === A.id && p.items[0].precio === 10000 && p.items[0].cantidad === 2, `${r.status} ${JSON.stringify(r.cuerpo)} ${JSON.stringify(p)}`);
+      });
+      await T('MOSTRADOR: un precio distinto al de la base se rechaza (409, como en el pedido publico) y no se guarda; con el precio correcto pasa', async () => {
+        const antes = await contarPedidos(A);
+        const malo = await mostrador(hA, duenoA.token, { items: [{ id: 'taco', cantidad: 2, precio: 1 }] });
+        const bueno = await mostrador(hA, duenoA.token, { items: [{ id: 'taco', cantidad: 2, precio: 10000 }] });
+        return es(malo.status === 409 && malo.cuerpo.preciosCambiados.length === 1 && bueno.status === 200 && bueno.cuerpo.total === 20000 && (await contarPedidos(A)) === antes + 1, `${malo.status} ${bueno.status}`);
+      });
+      await T('MOSTRADOR: el cajero tambien; las 3 formas de pago valen; "llevar" y nombre, telefono y nota se guardan limpios', async () => {
+        const salidas = [];
+        for (const pago of ['efectivo', 'transferencia', 'datafono']) {
+          const clave = nuevaClave();
+          const r = await mostrador(hA, cajeroA.token, { clave, pago, cliente: { tipoPedido: 'llevar', nombre: 'Ana\u202e P\u200b\u00e9rez', telefono: '300 111 2233', indicaciones: 'sin\u0000 cebolla\n\n\n\npor favor' } });
+          salidas.push([r, await pedidoDe(A, 'MOS-' + clave)]);
+        }
+        return es(salidas.every(([r, p], i) => r.status === 200 && p && p.pago_local === ['efectivo', 'transferencia', 'datafono'][i] && p.creado_por === cajeroA.id && p.tipo_pedido === 'llevar'
+          && p.cliente_nombre === 'Ana  P érez' && p.cliente_telefono === '3001112233' && p.indicaciones === 'sin  cebolla\n\npor favor'), JSON.stringify(salidas.map(([r, p]) => [r.status, p && p.cliente_nombre, p && p.cliente_telefono, p && p.indicaciones])));
+      });
+      await T('MOSTRADOR: lo invalido se rechaza sin guardar: sin clave, clave mal formada, forma de pago rara, domicilio, telefono malo, sin productos, producto de otro restaurante, agotado', async () => {
+        const antes = await contarPedidos(A);
+        const r = {
+          sinClave: await mostrador(hA, duenoA.token, { clave: undefined }), claveMala: await mostrador(hA, duenoA.token, { clave: 'no-es-uuid' }),
+          pagoRaro: await mostrador(hA, duenoA.token, { pago: 'wompi' }), sinPago: await mostrador(hA, duenoA.token, { pago: undefined }),
+          domicilio: await mostrador(hA, duenoA.token, { cliente: { tipoPedido: 'domicilio', direccion: 'x', barrio: 'y' } }),
+          telefono: await mostrador(hA, duenoA.token, { cliente: { tipoPedido: 'local', telefono: '12345' } }),
+          vacio: await mostrador(hA, duenoA.token, { items: [] }), ajeno: await mostrador(hA, duenoA.token, { items: [{ id: 'solo-b', cantidad: 1 }] }),
+          cantidad: await mostrador(hA, duenoA.token, { items: [{ id: 'taco', cantidad: 0 }] })
+        };
+        const estados = Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.status]));
+        return es(Object.values(estados).every((c) => c >= 400 && c < 500) && estados.sinClave === 400 && estados.claveMala === 400 && estados.pagoRaro === 400 && estados.domicilio === 400 && (await contarPedidos(A)) === antes, JSON.stringify(estados));
+      });
+      await T('MOSTRADOR: la MISMA clave dos veces (reintento o doble clic) no duplica: devuelve el mismo pedido con yaRegistrado', async () => {
+        const antes = (await pedidosMostrador(A)).length;
+        const otra = await mostrador(hA, duenoA.token, { clave: primera.clave });
+        return es(otra.status === 200 && otra.cuerpo.yaRegistrado === true && otra.cuerpo.referencia === primera.r.cuerpo.referencia && otra.cuerpo.numero === primera.r.cuerpo.numero
+          && (await pedidosMostrador(A)).length === antes, `${otra.status} ${JSON.stringify(otra.cuerpo)}`);
+      });
+      await T('MOSTRADOR: dos peticiones a la vez con la misma clave crean UN solo pedido', async () => {
+        const clave = nuevaClave();
+        const [a, b] = await Promise.all([mostrador(hA, duenoA.token, { clave }), mostrador(hA, duenoA.token, { clave })]);
+        const filas = (await leer('pedidos', `referencia=eq.MOS-${clave}&select=id`)).length;
+        return es(a.status === 200 && b.status === 200 && filas === 1 && a.cuerpo.numero === b.cuerpo.numero, `${a.status} ${b.status} filas ${filas}`);
+      });
+      await T('MOSTRADOR: el total, el subtotal, el estado y el pago que mande el navegador se ignoran (manda el servidor)', async () => {
+        const clave = nuevaClave();
+        const r = await mostrador(hA, duenoA.token, { clave, total: 1, subtotal: 1, costo_domicilio: 99999, estado: 'entregado', estado_pago: 'pendiente', origen_pedido: 'web', creado_por: duenoB.id, items: [{ id: 'taco', cantidad: 2, total: 1 }] });
+        const p = await pedidoDe(A, 'MOS-' + clave);
+        return es(r.status === 200 && r.cuerpo.total === 20000 && p && p.total === 20000 && p.subtotal === 20000 && p.costo_domicilio === 0 && p.estado === 'nuevo'
+          && p.estado_pago === 'aprobado' && p.creado_por === duenoA.id, `${r.status} ${JSON.stringify(r.cuerpo)} ${JSON.stringify(p && [p.total, p.estado, p.creado_por])}`);
+      });
+      await T('MOSTRADOR: si el total que vio el cajero no es el real el servidor responde 409 con el total real y no guarda; si coincide, pasa', async () => {
+        const antes = await contarPedidos(A);
+        const malo = await mostrador(hA, duenoA.token, { totalMostrado: 19000 });
+        const clave = nuevaClave();
+        const bueno = await mostrador(hA, duenoA.token, { clave, totalMostrado: 20000 });
+        const comoTexto = await mostrador(hA, duenoA.token, { totalMostrado: 'basura' });
+        return es(malo.status === 409 && malo.cuerpo.totalReal === 20000 && bueno.status === 200 && bueno.cuerpo.total === 20000 && comoTexto.status === 409
+          && (await contarPedidos(A)) === antes + 1 && (await pedidoDe(A, 'MOS-' + clave)).total === 20000, `${malo.status} ${JSON.stringify(malo.cuerpo)} ${bueno.status} ${comoTexto.status}`);
+      });
+      await T('MOSTRADOR: mas de 100 lineas se rechaza (400) sin guardar; 100 pasan al limite', async () => {
+        const antes = await contarPedidos(A);
+        const r = await mostrador(hA, duenoA.token, { items: Array.from({ length: 101 }, () => ({ id: 'taco', cantidad: 1 })) });
+        return es(r.status === 400 && /demasiados/.test(r.cuerpo.error || '') && (await contarPedidos(A)) === antes, `${r.status} ${JSON.stringify(r.cuerpo)}`);
+      });
+      await T('MOSTRADOR: un restaurante que se SUSPENDE rige en el acto aunque este en la cache del servidor', async () => {
+        R.invalidarCache(); await pedirMenu(hA);          // A queda en la cache como ACTIVO
+        const antes = await contarPedidos(A);
+        await parchear('restaurantes', `id=eq.${A.id}`, { estado: 'suspendido' });
+        try {
+          const r = await mostrador(hA, duenoA.token);
+          return es(r.status === 403 && r.cuerpo.motivo === 'servicio_suspendido' && (await contarPedidos(A)) === antes, `${r.status} ${JSON.stringify(r.cuerpo)}`);
+        } finally { await parchear('restaurantes', `id=eq.${A.id}`, { estado: 'activo' }); R.invalidarCache(); }
+      });
+      await T('MOSTRADOR: una clave ya usada por OTRA persona o por OTRO restaurante responde 409 sin revelar ni tocar nada', async () => {
+        const deOtra = await mostrador(hA, cajeroA.token, { clave: primera.clave });
+        const deOtroRest = await mostrador(hB, duenoB.token, { clave: primera.clave, items: [{ id: 'taco', cantidad: 1 }] });
+        const original = await pedidoDe(A, 'MOS-' + primera.clave);
+        return es(deOtra.status === 409 && deOtroRest.status === 409 && !JSON.stringify([deOtra.cuerpo, deOtroRest.cuerpo]).includes(primera.r.cuerpo.referencia)
+          && original.creado_por === duenoA.id && (await pedidoDe(B, 'MOS-' + primera.clave)) === null, `${deOtra.status} ${deOtroRest.status} ${JSON.stringify([deOtra.cuerpo, deOtroRest.cuerpo])}`);
+      });
+      await T('MOSTRADOR: el dueno de B registra en B con SUS precios; nunca aparece en A', async () => {
+        const clave = nuevaClave();
+        const r = await mostrador(hB, duenoB.token, { clave, items: [{ id: 'taco', cantidad: 1 }] });
+        const p = await pedidoDe(B, 'MOS-' + clave);
+        return es(r.status === 200 && p && p.total === 20000 && p.restaurante_id === B.id && (await pedidoDe(A, 'MOS-' + clave)) === null, `${r.status} ${JSON.stringify(r.cuerpo)}`);
+      });
+      await T('MOSTRADOR sin el modulo "comandas" (plan Basico): 403 modulo_no_contratado; con el servicio suspendido: 403 servicio_suspendido; nada se guarda', async () => {
+        const antes = await contarPedidos(A);
+        try {
+          await parchear('restaurantes', `id=eq.${A.id}`, { modulos: { pasarela: true, seguimiento: true, comandas: false, impresion: true } }); R.invalidarCache();
+          const a = await mostrador(hA, duenoA.token);
+          await parchear('restaurantes', `id=eq.${A.id}`, { modulos: { pasarela: true, seguimiento: true, comandas: true, impresion: true }, estado: 'suspendido' }); R.invalidarCache();
+          const b = await mostrador(hA, duenoA.token);
+          return es(a.status === 403 && a.cuerpo.motivo === 'modulo_no_contratado' && b.status === 403 && b.cuerpo.motivo === 'servicio_suspendido' && (await contarPedidos(A)) === antes, `${a.status} ${JSON.stringify(a.cuerpo)} ${b.status}`);
+        } finally {
+          await parchear('restaurantes', `id=eq.${A.id}`, { modulos: { pasarela: true, seguimiento: true, comandas: true, impresion: true }, estado: 'activo' }); R.invalidarCache();
+        }
+      });
+      await T('MOSTRADOR: un pedido publico normal sigue igual (pendiente de pago, origen web, sin forma de pago local)', async () => {
+        const r = await crearPedidoEn(hA, A, [{ id: 'taco', cantidad: 1, precio: 10000 }]);
+        const p = r.status === 200 ? await pedidoDe(A, r.cuerpo.referencia) : null;
+        return es(r.status === 200 && p && p.origen === 'web' && p.pago_local === null && p.creado_por === null && p.estado === 'pendiente_pago' && p.estado_pago === 'pendiente', `${r.status} ${JSON.stringify(p)}`);
+      });
+      await T('MOSTRADOR: un usuario con sesion NO puede insertar pedidos directo en la base (R5) ni cambiar nada que no sea el estado (R6); el estado SI', async () => {
+        const base = { apikey: llavePublicable || llaveServicio, Authorization: 'Bearer ' + duenoA.token, 'Content-Type': 'application/json', Prefer: 'return=representation' };
+        const pedido = primera.p.id;
+        const parche = (cuerpo) => fetchReal(`${URL_BASE}/rest/v1/pedidos?id=eq.${pedido}`, { method: 'PATCH', headers: base, body: JSON.stringify(cuerpo) });
+        const ins = await fetchReal(`${URL_BASE}/rest/v1/pedidos`, { method: 'POST', headers: base, body: JSON.stringify({ restaurante_id: A.id, referencia: 'FALSO-' + sfx, estado: 'nuevo', estado_pago: 'aprobado', cliente_nombre: 'x', cliente_telefono: '3000000000', tipo_pedido: 'llevar', items: [], subtotal: 1, costo_domicilio: 0, total: 1 }) });
+        const malos = [];
+        for (const cuerpo of [{ cliente_nombre: 'Otro' }, { pago_local: 'datafono' }, { origen: 'web' }, { creado_por: duenoB.id }, { pagado_en: null }, { wompi_ambiente: 'prod' }, { alerta_enviada: true }, { indicaciones: 'x' }, { direccion: 'x' }]) {
+          const r = await parche(cuerpo); if (r.status < 400) malos.push(Object.keys(cuerpo)[0] + ' ' + r.status);
+        }
+        const bueno = await parche({ estado: 'en_preparacion' });
+        const despues = await pedidoDe(A, 'MOS-' + primera.clave);
+        return es(ins.status >= 400 && (await pedidoDe(A, 'FALSO-' + sfx)) === null && malos.length === 0 && bueno.status < 300 && despues.estado === 'en_preparacion'
+          && despues.pago_local === 'efectivo' && despues.cliente_nombre === 'Mostrador' && despues.origen === 'mostrador', `insert ${ins.status} malos ${malos.join(',')} estado ${bueno.status} ${despues.estado}`);
+      });
+      await conInvariante('mostrador', [A.id], () => mostrador(hA, duenoA.token));
+    }
+
     /* ---- validacion de la sesion (api/_sesion.js): como llega el token a Supabase Auth ---- */
     const SES = api('_sesion');
     const tokenReal = duenoA.token;
