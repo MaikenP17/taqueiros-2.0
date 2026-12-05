@@ -2291,10 +2291,13 @@ function tarjeta(p){
   const ant = ANTERIOR[p.estado];
   const acciones = [];
 
-  if(ant) acciones.push('<button class="acc-btn sec" data-mover="' + p.id + '" data-a="' + ant.estado + '" title="Volver al estado anterior">' + ant.etiqueta + '</button>');
+  // Una venta de mostrador ya esta cobrada en el local: solo el dueno la cancela o la reabre (SQL 22; la base tambien lo exige).
+  const puedeCancelar = p.origen !== "mostrador" || PR.rol === "dueno";
+
+  if(ant && (puedeCancelar || p.estado !== "cancelado")) acciones.push('<button class="acc-btn sec" data-mover="' + p.id + '" data-a="' + ant.estado + '" title="Volver al estado anterior">' + ant.etiqueta + '</button>');
   if(sig) acciones.push('<button class="acc-btn" data-mover="' + p.id + '" data-a="' + sig.estado + '">' + sig.etiqueta + '</button>');
   acciones.push('<button class="acc-btn copiar" data-copiar="' + p.id + '">📋 Copiar</button>');
-  if(p.estado !== "cancelado" && p.estado !== "entregado"){
+  if(p.estado !== "cancelado" && p.estado !== "entregado" && puedeCancelar){
     acciones.push('<button class="acc-btn cancel" data-mover="' + p.id + '" data-a="cancelado" title="Cancelar pedido">✕</button>');
   }
 
@@ -2472,7 +2475,16 @@ document.getElementById("board").addEventListener("click", async (e) => {
     const id = Number(btnMover.dataset.mover);
     const nuevoEstado = btnMover.dataset.a;
 
-    if(nuevoEstado === "cancelado" && !confirm("¿Cancelar este pedido? El cliente ya pagó.")) return;
+    const pedidoMover = pedidos.find(x => x.id === id);
+    const esMostrador = !!pedidoMover && pedidoMover.origen === "mostrador";
+    // Defensa extra (la base la exige de todos modos): cajero y cocina no cancelan ni reabren una venta de mostrador
+    if(esMostrador && PR.rol !== "dueno" && (nuevoEstado === "cancelado" || pedidoMover.estado === "cancelado")){
+      avisar("Solo el dueño puede cancelar o reabrir una venta de mostrador", true);
+      return;
+    }
+    if(nuevoEstado === "cancelado" && !confirm(esMostrador
+      ? "¿Cancelar esta venta de mostrador? Ya se cobró en el local (" + (PAGOS_LOCALES[pedidoMover.pago_local] || "en el local").toLowerCase() + "): devuelve la plata al cliente."
+      : "¿Cancelar este pedido? El cliente ya pagó.")) return;
 
     vistos.add(id); guardarVistos();
 
@@ -2485,7 +2497,9 @@ document.getElementById("board").addEventListener("click", async (e) => {
     btnMover.disabled = false;
 
     if(error){
-      avisar("No se pudo actualizar el pedido", true);
+      avisar(error.code === "42501" && /Solo el due/.test(error.message || "")
+        ? "Solo el dueño puede cancelar o reabrir una venta de mostrador"
+        : "No se pudo actualizar el pedido", true);
       console.error(error);
       return;
     }

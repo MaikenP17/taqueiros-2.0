@@ -2276,6 +2276,70 @@ async function escenario(nombre, fn) {
   });
 
   // ---------------------------------------------------------------------------------------------------------
+  await escenario('19. Solo el dueno cancela o reabre una venta de mostrador cobrada (SQL 22): el cajero ni ve el boton y, si lo forzara, la base lo rechaza; los pedidos de la web se cancelan como siempre', async () => {
+    const mos = await pedido(A, `M19-${sfx}`, '', 5000, { origen: 'mostrador', pago_local: 'efectivo', creado_por: uA.id, tipo_pedido: 'local', cliente_nombre: 'Mostrador' });
+    const web = await pedido(A, `W19-${sfx}`, '3001110019', 6000);
+    const estadoDe = async (p) => (await srv('GET', `pedidos?id=eq.${p.id}&select=estado,cancelado_por,cancelado_en`))[0];
+    const tarjeta = (pg, p) => `document.querySelector('#board .pedido[data-id="${p.id}"]')`;
+    const botones = (pg, p) => pg.eval(`(function(){var a=${tarjeta(pg, p)};if(!a)return null;return {cancelar:!!a.querySelector('.acc-btn.cancel'),reabrir:Array.from(a.querySelectorAll('.acc-btn')).some(function(b){return /Reabrir/.test(b.textContent);})};})()`);
+    const verTarjeta = (pg, p) => pg.esperar(`function(){return !!${tarjeta(pg, p)};}`, 8000, 'tarjeta ' + p.id);
+    const sinConfirmar = (pg) => pg.eval(`window.confirm = function(){ window.__pregunta = arguments[0]; return true; }; true`);
+
+    // ---- el cajero: no ve el boton de cancelar en la venta de mostrador, si en la de la web ----
+    const cajero = await panelDe('19-cajero', 'alfa.localhost', uAB);
+    await verTarjeta(cajero, mos); await verTarjeta(cajero, web);
+    comprobar((await botones(cajero, mos)).cancelar === false, '19a. El cajero NO ve el boton de cancelar en una venta de mostrador');
+    comprobar((await botones(cajero, web)).cancelar === true, '19b. ...pero SI en un pedido de la web (como siempre)');
+
+    // ---- aunque fuerce el boton: la propia pantalla lo frena; y si la pantalla creyera que es dueno, la base lo rechaza ----
+    const forzar = (pg, p, a) => pg.eval(`(function(){var c=${tarjeta(pg, p)}.querySelector('.pedido-acciones');var b=document.createElement('button');b.className='acc-btn';b.setAttribute('data-mover','${p.id}');b.setAttribute('data-a','${a}');b.id='forzado';c.appendChild(b);b.click();return true;})()`);
+    await sinConfirmar(cajero);
+    await forzar(cajero, mos, 'cancelado'); await sleep(500);
+    comprobar((await estadoDe(mos)).estado === 'nuevo' && /Solo el due/.test(await toastTexto(cajero)), '19c. Forzando el boton, la pantalla del cajero avisa "Solo el dueño..." y no toca la base', await toastTexto(cajero));
+    await cajero.eval(`PR.mostrarRol('dueno'); true`);      // la pantalla "cree" que es dueno: queda la defensa de la base
+    await cajero.eval(`document.getElementById('forzado') && document.getElementById('forzado').remove(); true`);
+    await forzar(cajero, mos, 'cancelado'); await sleep(700);
+    const trasForzar = await estadoDe(mos);
+    comprobar(trasForzar.estado === 'nuevo' && trasForzar.cancelado_por === null && /Solo el due/.test(await toastTexto(cajero)),
+      '19d. Aunque la pantalla creyera que es dueno, la BASE rechaza al cajero (42501) y el aviso lo explica', JSON.stringify(trasForzar) + ' ' + await toastTexto(cajero));
+    await cajero.eval(`PR.mostrarRol('cajero'); true`);
+
+    // ---- el cajero si cancela el pedido de la web ----
+    await cajero.eval(`document.getElementById('forzado') && document.getElementById('forzado').remove(); true`);
+    await sinConfirmar(cajero);
+    await cajero.eval(`${tarjeta(cajero, web)}.querySelector('.acc-btn.cancel').click(); true`);
+    await esperarDb(async () => (await estadoDe(web)).estado === 'cancelado', 'pedido web cancelado por el cajero');
+    comprobar((await estadoDe(web)).cancelado_por === uAB.id && /Cancelar este pedido/.test(await cajero.eval(`window.__pregunta`)), '19e. El cajero cancela el pedido de la web, con el aviso de siempre, y queda su nombre en el rastro');
+
+    // ---- el dueno: ve el boton, el aviso habla del cobro en el local, cancela y queda el rastro ----
+    const dueno = await panelDe('19-dueno', 'alfa.localhost', uA);
+    await verTarjeta(dueno, mos);
+    comprobar((await botones(dueno, mos)).cancelar === true, '19f. El dueno SI ve el boton de cancelar en la venta de mostrador');
+    await sinConfirmar(dueno);
+    await dueno.eval(`${tarjeta(dueno, mos)}.querySelector('.acc-btn.cancel').click(); true`);
+    await esperarDb(async () => (await estadoDe(mos)).estado === 'cancelado', 'venta de mostrador cancelada por el dueno');
+    const cancelada = await estadoDe(mos);
+    const pregunta = await dueno.eval(`window.__pregunta`);
+    comprobar(/venta de mostrador/.test(pregunta) && /efectivo/.test(pregunta) && !/El cliente ya pag/.test(pregunta), '19g. El aviso al dueno dice "venta de mostrador", la forma de pago y que devuelva la plata', pregunta);
+    comprobar(cancelada.cancelado_por === uA.id && !!cancelada.cancelado_en, '19h. Queda guardado quien la cancelo (el dueno) y cuando', JSON.stringify(cancelada));
+
+    // ---- reabrir: solo el dueno ----
+    await dueno.esperar(`function(){var a=${tarjeta(dueno, mos)};return !!a && Array.from(a.querySelectorAll('.acc-btn')).some(function(b){return /Reabrir/.test(b.textContent);});}`, 8000, 'boton reabrir del dueno');
+    comprobar((await botones(dueno, mos)).reabrir === true, '19i. El dueno ve "Reabrir" en la venta de mostrador cancelada');
+    const cajero2 = await panelDe('19-cajero2', 'alfa.localhost', uAB);
+    await verTarjeta(cajero2, mos);
+    comprobar((await botones(cajero2, mos)).reabrir === false, '19j. El cajero NO ve "Reabrir" en la venta de mostrador cancelada');
+    await sinConfirmar(cajero2);
+    await forzar(cajero2, mos, 'nuevo'); await sleep(500);
+    comprobar((await estadoDe(mos)).estado === 'cancelado' && /Solo el due/.test(await toastTexto(cajero2)), '19k. Forzando "reabrir", el cajero recibe el aviso y la venta sigue cancelada');
+    await dueno.eval(`Array.from(${tarjeta(dueno, mos)}.querySelectorAll('.acc-btn')).filter(function(b){return /Reabrir/.test(b.textContent);})[0].click(); true`);
+    await esperarDb(async () => (await estadoDe(mos)).estado === 'nuevo', 'venta reabierta por el dueno');
+    comprobar(true, '19l. El dueno la reabre');
+    const [cj, du, cj2] = [cajero, dueno, cajero2].map((p) => p.errores.filter((e) => !/Failed to load resource|favicon|42501|403/.test(e)));
+    comprobar(cj.length + du.length + cj2.length === 0, '19m. Sin errores de JavaScript', JSON.stringify([cj, du, cj2]));
+  });
+
+  // ---------------------------------------------------------------------------------------------------------
   const fallas = resultados.filter((r) => !r.ok).length;
   console.log(`\n${resultados.length - fallas} PASAN, ${fallas} FALLAN.`);
   try { chrome.kill(); } catch (e) { /* ya cerro */ }

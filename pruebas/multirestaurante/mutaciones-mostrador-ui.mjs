@@ -87,6 +87,17 @@ m('panel', 'pm: los precios nuevos del servidor no se aplican al menu (B4)', PM,
 m('panel', 'pm: un 409 por precio no apunta el precio nuevo', PM, 'forzados[c.id] = Number(c.precioNuevo); });', '});');
 m('panel', 'pm: sumar cantidad pasa de 50', PM, 'if (existente.cantidad < 50) existente.cantidad++;', 'existente.cantidad++;', { equivalente: 'el servidor rechaza cantidades de mas de 50 por linea (validarItems)' });
 
+// ---- M1 (SQL 22): solo el dueno cancela o reabre una venta de mostrador cobrada (escenario 19 de panel.mjs) ----
+const E19 = { esc: 19 };
+m('panel', 'm1: todos ven el boton de cancelar en una venta de mostrador', PAN, 'const puedeCancelar = p.origen !== "mostrador" || PR.rol === "dueno";', 'const puedeCancelar = true;', E19);
+m('panel', 'm1: el cajero tambien ve el boton de cancelar en una venta de mostrador', PAN, 'p.origen !== "mostrador" || PR.rol === "dueno";', 'p.origen !== "mostrador" || PR.rol === "dueno" || PR.rol === "cajero";', E19);
+m('panel', 'm1: regla invertida (solo se limita lo que NO es mostrador)', PAN, 'p.origen !== "mostrador" || PR.rol === "dueno";', 'p.origen === "mostrador" || PR.rol === "dueno";', E19);
+m('panel', 'm1: el cajero ve Reabrir en una venta de mostrador cancelada', PAN, 'if(ant && (puedeCancelar || p.estado !== "cancelado")) acciones.push(', 'if(ant) acciones.push(', E19);
+m('panel', 'm1: la pantalla no frena al cajero que fuerza el boton', PAN, 'if(esMostrador && PR.rol !== "dueno" && (nuevoEstado === "cancelado" || pedidoMover.estado === "cancelado")){', 'if(false){', { esc: 19, equivalente: 'la base rechaza igual (42501) y el aviso es el mismo: la prueba 19d cubre el mismo resultado visible' });
+m('panel', 'm1: el rechazo de la base se muestra como error generico', PAN, 'avisar(error.code === "42501" && /Solo el due/.test(error.message || "")', 'avisar(false', E19);
+m('panel', 'm1: el aviso al cancelar una venta de mostrador es el de un pedido de la web', PAN, 'confirm(esMostrador\n      ?', 'confirm(false\n      ?', E19);
+m('panel', 'm1: el aviso no dice como se cobro en el local', PAN, '(PAGOS_LOCALES[pedidoMover.pago_local] || "en el local").toLowerCase()', '"en el local"', E19);
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'taq-mut-mos-'));
 function copiarRaiz(destino) { for (const f of fs.readdirSync(REPO, { withFileTypes: true })) if (f.isFile()) fs.copyFileSync(path.join(REPO, f.name), path.join(destino, f.name)); }
 function copiarCarpeta(origen, destino) {
@@ -125,7 +136,7 @@ function lanzar(args, cwd, env) {
 function correr(mu, dir, i) {
   const off = i % PARALELO, env = { ...process.env };
   if (mu.via === 'unit') return lanzar(['--test', 'pruebas/panel-mostrador.test.js', 'pruebas/ticket-comanda.test.js'], dir, env);
-  const extra = { PANEL_RAIZ: dir, SOLO: '^18\\.', PUERTO_WEB: String(8400 + off), PUERTO_CDP: String(9460 + off), PUERTO_FALSO: String(54480 + off) };
+  const extra = { PANEL_RAIZ: dir, SOLO: mu.esc === 'todos' ? '^(18|19)\\.' : '^' + (mu.esc || 18) + '\\.', PUERTO_WEB: String(8400 + off), PUERTO_CDP: String(9460 + off), PUERTO_FALSO: String(54480 + off) };
   return lanzar([path.join(REPO, 'pruebas', 'multirestaurante', 'panel.mjs')], REPO, { ...env, ...extra });
 }
 
@@ -141,7 +152,7 @@ console.log(`Mutaciones: ${lista.length} (unit ${lista.filter((x) => x.via === '
 for (const via of ['unit', 'panel']) {
   if (!lista.some((x) => x.via === via)) continue;
   const dir = armar({ via, archivo: PM, buscar: '"use strict";', reemplazar: '"use strict";' });
-  const r = await correr({ via }, dir, 0);
+  const r = await correr({ via, esc: 'todos' }, dir, 0);
   if (r.codigo !== 0) { console.log(r.salida.split('\n').filter((l) => /FALLA|ERROR|not ok|✖/.test(l)).slice(0, 8).join('\n')); console.log(`La linea base (${via}) falla.`); process.exit(2); }
   console.log(`  linea base ${via} OK`);
 }

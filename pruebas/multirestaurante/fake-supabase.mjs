@@ -98,6 +98,13 @@ export async function levantar({ puerto = 54329, migrar = true, validarConfig = 
       const malas21 = r21[r21.length - 1].rows.filter((x) => x.estado !== 'OK');
       if (malas21.length) throw new Error('SQL 21 con comprobaciones en FALLA: ' + malas21.map((x) => x.verificacion).join(' | '));
     }
+    // SQL 22 (M1: solo el dueno cancela una venta de mostrador + rastro de quien cancelo). SQL22_NO=1 lo omite. Necesita el 21.
+    const f22 = process.env.SQL22_ARCHIVO || path.join(REPO, "supabase", "22-cancelar-mostrador-solo-dueno.sql");
+    if (!process.env.SQL22_NO && !process.env.SQL21_NO && !process.env.SQL20_NO && !process.env.SQL13_NO && !process.env.SQL12_NO && fs.existsSync(f22)) {
+      const r22 = await db.exec(fs.readFileSync(f22, "utf8"));
+      const malas22 = r22[r22.length - 1].rows.filter((x) => x.estado !== "OK");
+      if (malas22.length) throw new Error("SQL 22 con comprobaciones en FALLA: " + malas22.map((x) => x.verificacion).join(" | "));
+    }
     if (validarConfig === false && !process.env.VALIDAR_CONFIG && !process.env.SQL13_NO && !process.env.SQL12_NO) {
       await db.exec('alter table public.restaurantes disable trigger restaurantes_validar_config');
     }
