@@ -90,6 +90,14 @@ export async function levantar({ puerto = 54329, migrar = true, validarConfig = 
       const malas20 = r20[r20.length - 1].rows.filter((x) => x.estado !== 'OK');
       if (malas20.length) throw new Error('SQL 20 con comprobaciones en FALLA: ' + malas20.map((x) => x.verificacion).join(' | '));
     }
+    // SQL 21 (pedidos de mostrador: columnas nuevas, sin insert desde el navegador y lista permitida de columnas). SQL21_NO=1 lo omite
+    // (para probar el codigo ANTES de correrlo). Necesita el 20.
+    const f21 = process.env.SQL21_ARCHIVO || path.join(REPO, 'supabase', '21-pedidos-mostrador.sql');
+    if (!process.env.SQL21_NO && !process.env.SQL20_NO && !process.env.SQL13_NO && !process.env.SQL12_NO && fs.existsSync(f21)) {
+      const r21 = await db.exec(fs.readFileSync(f21, 'utf8'));
+      const malas21 = r21[r21.length - 1].rows.filter((x) => x.estado !== 'OK');
+      if (malas21.length) throw new Error('SQL 21 con comprobaciones en FALLA: ' + malas21.map((x) => x.verificacion).join(' | '));
+    }
     if (validarConfig === false && !process.env.VALIDAR_CONFIG && !process.env.SQL13_NO && !process.env.SQL12_NO) {
       await db.exec('alter table public.restaurantes disable trigger restaurantes_validar_config');
     }
