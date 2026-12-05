@@ -4078,3 +4078,54 @@ Sin huecos ni regresiones para restaurantes con `comandas` encendida (RPC del pa
 1. `node supabase/exportar-respaldo.mjs` y copiar la carpeta fuera del repo. 2. Fuera del horario de servicio, pegar el archivo en el SQL Editor con «Run without RLS»: deben salir **11 filas en OK** (la última, informativa, dice cuántos restaurantes tienen `comandas` apagada). 3. Verificar que el panel de The Northe Burgers sigue viendo y actualizando pedidos. 4. Si algo falla: `supabase/20-revertir.sql`.
 
 **Resultado real (2026-12-05):** respaldo hecho antes (`respaldos/2026-12-05_01-05-23`, copiado fuera del repo). Ojo: el respaldo siempre da 1 aviso, `auditoria_superadmin` con 403, **a propósito** (esa tabla es solo de agregar y ni la llave de servicio la lee; el aviso del script es esperado). SQL 20 corrido en el SQL Editor: **11 filas en OK**; la informativa dio 1 restaurante con `comandas` apagada (`prueba-ensayo-basico`, el de prueba del plan Básico). Después: `/api/restaurante`, `/api/menu` y `/api/estado` responden 200 y The Northe Burgers sigue con `comandas: true`. **Paso 3 verificado (2026-12-05):** con la sesión de Carlos, el historial lee pedidos viejos y el pedido de prueba #049 (Big Norte «sin salsa rosa», pagado $26.000 con Wompi sandbox) entró al panel, pasó a «En preparación» y siguió ahí tras recargar: lectura y escritura funcionan con el SQL 20 puesto. Esto además cubre la prueba física de un pedido con Wompi sandbox con opciones; falta la impresión real en la térmica.
+
+## 27. Pedidos de mostrador (SQL 21) — HECHO EN LOCAL, SQL 21 SIN APLICAR en la base real
+
+El dueño o el cajero digita en el panel el pedido de un cliente que está en el local (o que llamó) y lo cobra en el momento: **efectivo, transferencia o datáfono**. No pasa por Wompi. Entra al tablero como cualquier otro pedido (columna «Nuevo», comanda para la cocina) pero marcado **MOSTRADOR** y «pagado en el local». Cierra además los hallazgos viejos **R5** (un usuario con sesión podía insertar pedidos directo en la base) y **R6** (podía cambiar cualquier columna de un pedido).
+
+### 27.1 Diseño (aprobado por Carlos el 2026-12-05)
+* Quién puede: **solo dueño y cajero activos** del restaurante del host. La cocina, un miembro inactivo, alguien de otro restaurante y un superadmin que no sea miembro reciben 403.
+* Tipos: «para comer aquí» (`local`) y «para llevar» (`llevar`). El domicilio queda para otra etapa (necesita dirección y tarifa).
+* Nombre, celular y nota son opcionales (nombre por defecto «Mostrador»; el celular, si se da, es de 10 dígitos que empiezan por 3).
+* El servidor decide TODO lo importante: restaurante (el del host), módulo `comandas` (sin él 403 `modulo_no_contratado`), servicio al día (403 `servicio_suspendido`), precios, opciones, disponibilidad, total, estado `nuevo`, pago `aprobado`, forma de pago y quién lo creó. El navegador solo manda productos, cantidades, tipo, nombre, celular, nota, forma de pago, la clave y el total que vio.
+* **Sin función nueva de Vercel** (siguen 7 de 12): es una rama de `/api/crear-pedido` (`origen: "mostrador"`) que delega en `api/_mostrador.js`. El pedido público de siempre no cambia: sin ese campo todo sigue igual.
+
+### 27.2 Qué se agregó
+* `api/_mostrador.js`; `api/crear-pedido.js` (la rama de 3 líneas); `api/_restaurante.js` (`exigirModulo` acepta un mensaje propio).
+* `supabase/21-pedidos-mostrador.sql` (atómico, repetible, **14 comprobaciones**) y `supabase/21-revertir.sql` (5 comprobaciones).
+  * Columnas `pedidos.origen` (`web` por defecto | `mostrador`), `pago_local` (`efectivo`|`transferencia`|`datafono`) y `creado_por`, con reglas: un pedido de mostrador SIEMPRE trae forma de pago y uno web NUNCA.
+  * **R5**: se borra la política `mr_pedidos_insert`: nadie con sesión inserta pedidos; los crea el servidor (llave de servicio).
+  * **R6**: trigger de lista permitida `limitar_columnas_pedido`: con sesión solo se cambian `estado`, `estado_cambiado_en`, `actualizado_en`, `impreso_en`, `reimpresiones` y `reimpreso_en` (lo único que escribe el panel). Todo lo demás da 42501. El servidor (webhook, cron, crear-pedido) queda exento.
+  * Por la revisión de Opus: el **superadmin con sesión NO está exento** (la base no puede exigirle MFA) y **un pedido sin pagar no se puede tocar con sesión** (antes la cocina o el cajero podían pasar a «nuevo» un pedido nunca pagado y salía como PAGADO).
+* `panel-mostrador.js` (ventana «➕ Pedido en mostrador» del menú ☰, solo dueño y cajero), `panel.html` (opción de menú, insignia «MOSTRADOR · EFECTIVO $24.000», sin enlace de teléfono si no hay, texto de la comanda), `ticket-comanda.js` (franja «… · MOSTRADOR · PAGADO», pie «PEDIDO MOSTRADOR», forma de pago local; sin `origen` sigue «WEB · PAGADO»; sw/`?v=6`), `historial.html` («Pagado en el local · Transferencia»).
+
+### 27.3 Clave anti-duplicado
+El navegador manda una clave (UUID) y la referencia es `MOS-<clave>`. Un doble clic o un reintento con la misma clave **no duplica**: devuelve el pedido ya guardado (`yaRegistrado`). Una clave que ya usó otra persona u otro restaurante responde 409 sin revelar nada. Si se pierde la respuesta (red caída o error 5xx) el pedido queda **congelado** en pantalla («Reintentar (no se duplica)») y el reintento sale con la MISMA clave.
+
+### 27.4 Revisión adversaria (Opus 5.5, esfuerzo alto, independiente): sin críticos
+Confirmó bien cerrados: permisos, precios/total/estado/pago decididos por el servidor, idempotencia y carreras, R5, aislamiento entre restaurantes, XSS (todo con `textContent`), compatibilidad del pedido público. Hallazgos y qué se hizo:
+
+| ID | Qué se encontró | Qué se hizo |
+|---|---|---|
+| A1 (Alto) | Con sesión se podía pasar un pedido **sin pagar** a «nuevo» y salía como PAGADO (la cocina lo preparaba sin pago). Anterior al cambio, pero R6 debía cerrarlo. | Trigger: con sesión no se toca un pedido con `estado_pago <> 'aprobado'` o `estado = 'pendiente_pago'` (42501). Pruebas D11/D12 con 3 formas de pedido sin pagar. |
+| M2 (Medio) | El superadmin quedaba exento de la lista permitida sin MFA y podía reescribir `pago_local`, `origen`, `creado_por`. | Ya no está exento (nadie lo usaba: «entrar como» es de solo lectura y las `sa_*` no escriben pedidos). Prueba D7 ajustada. |
+| M3 (Medio) | El cajero cobra el total que ve; con el menú en caché (60 s) un precio de extra viejo descuadraba la caja. | El navegador manda `totalMostrado`; si no coincide el servidor responde 409 con `totalReal`, no guarda, la pantalla muestra el total real y pide confirmarlo con el cliente. |
+| M4 (Medio) | Editar el pedido tras perder la respuesta cambiaba la clave y duplicaba la venta. | Pedido congelado hasta saber (ver 27.3). Pruebas con red caída y con error 500. |
+| B1 (Bajo) | `api/_mostrador.js` traía caracteres invisibles/bidi escritos tal cual (patrón «Trojan Source»). | Reescrito con `\uXXXX`; el escaneo queda limpio. |
+| B4 (Bajo) | Un 409 por precio podía repetirse en bucle con el menú en caché. | Se aplica el `precioNuevo` que dice el servidor. |
+| B5 (Bajo) | La reversa vuelve a abrir R6 para las columnas nuevas. | Avisado en el encabezado de `21-revertir.sql` (solo para emergencias). |
+| **M1** (Medio) | **Decisión de negocio, SIN resolver:** el cajero o la cocina pueden cancelar una venta de mostrador ya cobrada/entregada, y esa venta sale del total del día (fraude clásico del cajero). | **Pendiente de que Carlos decida**: p. ej. que solo el dueño cancele pedidos de mostrador, y/o guardar quién cancela y cuándo. |
+| B2 (Bajo) | Con sesión se pueden falsear las marcas de impresión (`impreso_en`, `reimpresiones`) y `estado_cambiado_en`. | Pendiente (poca gravedad). |
+| B3 (Bajo) | `panel.html`/`historial.html` se pueden incrustar en otra página (sin `X-Frame-Options`/`frame-ancestors`); `vercel.json` solo protege `/superadmin.*`. Anterior al cambio. | Pendiente (conviene agregar las cabeceras en una revisión de `vercel.json`). |
+| B6 | El cron de alertas mandará WhatsApp «pedido sin atender» también por las ventas de mostrador que queden en «nuevo»; `resumen_jornada` suma Wompi y efectivo juntos. | Anotado: importa para el cierre de caja (separar por forma de pago). |
+
+### 27.5 Pruebas (línea base nueva, todas en verde)
+`sql21.mjs` 40 · `servidor.mjs` 281 (grupo `mostrador` 31) · `panel.mjs` 453 (escenario 18: 30) · `front` 213 · `planes` 11 · `vista-previa` 57 · `config-publica` 52 · `textos-visibles` 10 · `dominios` 35 · `opciones` 77 · `rls` 237 · `endurecer` 426 · `sql16` 48 · `sql19` 44 · `sql20` 39 · `superadmin` 84 · `hallazgos` 32 · `agrupacion` 32 · unitarias `node --test pruebas/*.test.js` 185 (`panel-mostrador.test.js` 9). Mutaciones: `mutaciones-servidor.mjs --solo=mostrador` (29 detectadas + 2 equivalentes declaradas), `mutaciones-21.mjs` (26 de 26), `mutaciones-mostrador-ui.mjs` (56, las equivalentes con su razón). Cambio a propósito en la prueba «Taqueiros idéntico» (escenario 11 de `panel.mjs`): se excusa SOLO la opción nueva `#menuMostrador`. El arnés del panel ahora deja pasar `/api/menu`, `/api/disponibilidad` y `/api/crear-pedido` (leyendo el cuerpo como Vercel).
+Contra la base real, `probar-servidor-multirestaurante.mjs` comparte `escenarios-servidor.mjs`: el grupo `mostrador` se omite solo si la base aún no tiene el SQL 21.
+
+### 27.6 Cómo aplicarlo (ORDEN OBLIGATORIO: primero el SQL, después el código)
+1. Respaldo: `node supabase/exportar-respaldo.mjs` (llave secreta por `Read-Host`) y copiar la carpeta fuera del repo.
+2. Fuera del horario de servicio, pegar `supabase/21-pedidos-mostrador.sql` en el SQL Editor con «Run without RLS»: deben salir **14 filas en OK**. Si algo falla se revierte todo solo. Deshacer: `supabase/21-revertir.sql`.
+3. Con Carlos, `git push origin main` desde la terminal; verificar que Vercel quede en Ready y `/api/menu`, `/api/estado`, `/api/restaurante` en 200 y `POST /api/superadmin` sin sesión 401.
+4. Probar un pedido real de mostrador en el panel (efectivo) y ver que entra a «Nuevo» como MOSTRADOR.
+Si se sube el código antes que el SQL, solo falla el mostrador (500); lo demás sigue igual.
