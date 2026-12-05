@@ -913,7 +913,8 @@
 <script src="datos-restaurante.js?v=1"></script>
 <script src="horario-regla.js?v=1"></script>
 <script src="opciones-texto.js?v=1"></script>
-<script src="ticket-comanda.js?v=5"></script>
+<script src="ticket-comanda.js?v=6"></script>
+<script src="panel-mostrador.js?v=1"></script>
 <script>
 /* =========================================================
    CONFIGURACIÓN DE SUPABASE
@@ -1036,6 +1037,9 @@ function horaCorta(iso){
   const d = new Date(iso);
   return d.toLocaleTimeString("es-CO", { hour:"2-digit", minute:"2-digit", hour12:true });
 }
+/* Formas de pago de los pedidos de mostrador (pedidos.pago_local) */
+const PAGOS_LOCALES = { efectivo:"Efectivo", transferencia:"Transferencia", datafono:"Datáfono" };
+
 function telefonoBonito(t){
   const s = String(t || "");
   return s.length === 10 ? s.slice(0,3) + " " + s.slice(3,6) + " " + s.slice(6) : s;
@@ -1095,6 +1099,9 @@ function avisar(mensaje, esError){
    Siempre que se elige una opcion el menu se cierra solo.
 ========================================================= */
 const MENU_LATERAL = [
+  { id:"menuMostrador",   icono:"➕", texto:"Pedido en mostrador", soloRol:"dueno cajero",
+    titulo:"Digitar un pedido de un cliente que está en el local y cobrarlo (efectivo, transferencia o datáfono)",
+    alElegir: () => { if(window.PanelMostrador) window.PanelMostrador.abrir({ db, rid: RID, avisar, alRegistrar: cargarPedidos }); } },
   { id:"menuHistorial",  icono:"📊", texto:"Historial",
     href:"historial.html", titulo:"Pedidos anteriores y resumen del día" },
   { id:"menuProductos",  icono:"🍽️", texto:"Menú",
@@ -2294,14 +2301,18 @@ function tarjeta(p){
   return '<article class="pedido ' + (sinVer ? "sin-ver" : "") + '" data-id="' + p.id + '">' +
     '<div class="pedido-top">' +
       '<span class="pedido-num">' + numeroPedido(p) + '</span>' +
-      '<span class="badge-pagado">PAGADO ' + formatoCOP(p.total) + '</span>' +
+      '<span class="badge-pagado">' + (p.origen === "mostrador"
+        ? 'MOSTRADOR · ' + escapar(String(PAGOS_LOCALES[p.pago_local] || "En el local").toUpperCase()) + ' '
+        : 'PAGADO ') + formatoCOP(p.total) + '</span>' +
       (p.estado === "nuevo"
         ? '<span class="cronometro" data-desde="' + (p.pagado_en || p.creado_en) + '">\u23F1 --</span>'
         : "") +
       '<span class="pedido-hora">' + horaCorta(p.pagado_en || p.creado_en) + '</span>' +
     '</div>' +
     '<div class="pedido-cliente">' + escapar(p.cliente_nombre) + '</div>' +
-    '<a class="pedido-tel" href="tel:+57' + escapar(p.cliente_telefono) + '">📞 ' + telefonoBonito(p.cliente_telefono) + '</a>' +
+    (p.cliente_telefono
+      ? '<a class="pedido-tel" href="tel:+57' + escapar(p.cliente_telefono) + '">📞 ' + telefonoBonito(p.cliente_telefono) + '</a>'
+      : "") +
     entrega +
     envio +
     nota +
@@ -2492,8 +2503,9 @@ document.getElementById("board").addEventListener("click", async (e) => {
 ========================================================= */
 function construirComanda(p){
   const lineas = [];
-  lineas.push("PEDIDO WEB " + numeroPedido(p) + " — PAGADO");
-  lineas.push(p.cliente_nombre + " · " + telefonoBonito(p.cliente_telefono));
+  lineas.push((p.origen === "mostrador" ? "PEDIDO MOSTRADOR " : "PEDIDO WEB ") + numeroPedido(p) + " — PAGADO"
+    + (p.origen === "mostrador" ? " (" + (PAGOS_LOCALES[p.pago_local] || "en el local") + ")" : ""));
+  lineas.push(p.cliente_nombre + (p.cliente_telefono ? " · " + telefonoBonito(p.cliente_telefono) : ""));
 
   if(p.tipo_pedido === "domicilio"){
     lineas.push("Domicilio: " + p.direccion + (p.barrio ? ", " + p.barrio : ""));

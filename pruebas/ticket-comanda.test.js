@@ -539,3 +539,39 @@ test("opciones: un caracter fuera del plano basico que la termica SI imprime (no
   assert.equal(r, "a".repeat(59) + astral, "60 caracteres completos");
   assert.doesNotMatch(r, /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/);
 });
+
+/* ---------- Pedidos de mostrador (docs seccion 27): pagados en el local, no por la web ---------- */
+const MIDDOT = String.fromCharCode(0xB7);
+const mostrador = (extra) => Object.assign({}, base, { origen: "mostrador", pago_local: "efectivo", wompi_metodo_pago: null }, extra || {});
+
+test("mostrador: la franja dice MOSTRADOR y el pedido web conserva WEB (origen ausente = web)", () => {
+  const plano = (p) => T.preparar(p).franja.replace(/\u00A0/g, " ");
+  assert.equal(plano(mostrador({ tipo_pedido: "local" })), "EN EL LOCAL " + MIDDOT + " MOSTRADOR " + MIDDOT + " PAGADO");
+  assert.equal(plano(mostrador({ tipo_pedido: "llevar" })), "PARA LLEVAR " + MIDDOT + " MOSTRADOR " + MIDDOT + " PAGADO");
+  assert.equal(plano(Object.assign({}, base, { origen: "web" })), "DOMICILIO " + MIDDOT + " WEB " + MIDDOT + " PAGADO");
+  assert.equal(plano(base), "DOMICILIO " + MIDDOT + " WEB " + MIDDOT + " PAGADO", "sin la columna origen (base antigua) sigue igual que siempre");
+});
+
+test("mostrador: la franja usa espacios duros (no parte 'MOSTRADOR · PAGADO' en dos lineas)", () => {
+  const f = T.preparar(mostrador({ tipo_pedido: "llevar" })).franja;
+  assert.ok(f.includes("MOSTRADOR" + String.fromCharCode(0xA0) + MIDDOT + String.fromCharCode(0xA0) + "PAGADO"));
+});
+
+test("mostrador: la forma de pago sale de pago_local, no de Wompi", () => {
+  assert.equal(T.preparar(mostrador({ pago_local: "efectivo" })).metodoPago, "Efectivo");
+  assert.equal(T.preparar(mostrador({ pago_local: "transferencia" })).metodoPago, "Transferencia");
+  assert.equal(T.preparar(mostrador({ pago_local: "datafono" })).metodoPago, "Dat" + String.fromCharCode(0xE1) + "fono");
+  assert.equal(T.preparar(mostrador({ pago_local: null })).metodoPago, "En el local");
+  assert.equal(T.preparar(mostrador({ pago_local: "raro" })).metodoPago, "En el local", "un valor desconocido nunca se imprime tal cual");
+  assert.equal(T.preparar(mostrador({ pago_local: "efectivo", wompi_metodo_pago: "CARD" })).metodoPago, "Efectivo", "ignora un metodo de Wompi si el pedido es de mostrador");
+});
+
+test("mostrador: el pie dice PEDIDO MOSTRADOR; el pedido web sigue diciendo PEDIDO WEB", () => {
+  T.fijarRestaurante("Casa Alfa");
+  assert.equal(T.preparar(mostrador()).pie, "CASA ALFA " + MIDDOT + " PEDIDO MOSTRADOR");
+  assert.equal(T.preparar(base).pie, "CASA ALFA " + MIDDOT + " PEDIDO WEB");
+  assert.equal(T.textoPie("Casa Alfa", "mostrador"), "CASA ALFA " + MIDDOT + " PEDIDO MOSTRADOR");
+  assert.equal(T.textoPie("Casa Alfa", "web"), "CASA ALFA " + MIDDOT + " PEDIDO WEB");
+  assert.equal(T.textoPie(null, "mostrador"), "PEDIDO MOSTRADOR");
+  T.fijarRestaurante(null);
+});

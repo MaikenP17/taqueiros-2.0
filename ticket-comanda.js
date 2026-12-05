@@ -178,9 +178,10 @@
     nombreRestaurante = limpiarTexto(nombre);
   }
 
-  function textoPie(nombre) {
+  function textoPie(nombre, origen) {
     const n = limpiarTexto(nombre).toUpperCase();
-    return n ? n + " · PEDIDO WEB" : "PEDIDO WEB";
+    const clase = origen === "mostrador" ? "PEDIDO MOSTRADOR" : "PEDIDO WEB";
+    return n ? n + " · " + clase : clase;
   }
 
   function telefonoBonito(t) {
@@ -210,10 +211,13 @@
      un punto colgando al final ni parte "PARA LLEVAR" en dos: los
      espacios internos son duros (U+00A0). Con espacios normales
      entre ellos quedaria "DOMICILIO · WEB ·" / "PAGADO". */
-  function franja(tipo) {
+  function franja(tipo, origen) {
     const duro = (t) => t.split(" ").join(NBSP);
-    return duro(TIPOS[tipo]) + NBSP + "· " + duro("WEB · PAGADO");
+    return duro(TIPOS[tipo]) + NBSP + "· " + duro((origen === "mostrador" ? "MOSTRADOR" : "WEB") + " · PAGADO");
   }
+
+  /* Pedido digitado en el mostrador: la forma de pago es la que eligio quien cobro (pedidos.pago_local). */
+  const PAGOS_LOCALES = { efectivo: "Efectivo", transferencia: "Transferencia", datafono: "Datáfono" };
 
   /* ---------- Opciones de un producto (quitar / extras) ----------
      La copia de las opciones viene en pedidos.items[].opciones: [{id, tipo, nombre, precio}]. Es texto del dueno
@@ -288,8 +292,8 @@
       marca: marca,
       numeroReimpresion: op.reimpresion && op.numeroReimpresion ? Number(op.numeroReimpresion) : 0,
       impresoEn: op.reimpresion ? fechaHora(op.impresoEn) : "",
-      franja: franja(tipo),
-      pie: textoPie(op.restaurante != null ? op.restaurante : nombreRestaurante),
+      franja: franja(tipo, p.origen),
+      pie: textoPie(op.restaurante != null ? op.restaurante : nombreRestaurante, p.origen),
       esDomicilio: tipo === "domicilio",
       numero: numeroPedido(p),
       fecha: fechaHora(p.pagado_en || p.creado_en),
@@ -305,7 +309,7 @@
       costoDomicilio: costoDomicilio,
       subtotal: subtotal,
       total: Number(p.total || 0),
-      metodoPago: nombreMetodoPago(p.wompi_metodo_pago)
+      metodoPago: p.origen === "mostrador" ? (PAGOS_LOCALES[p.pago_local] || "En el local") : nombreMetodoPago(p.wompi_metodo_pago)
     };
   }
 

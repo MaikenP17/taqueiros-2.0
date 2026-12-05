@@ -262,7 +262,7 @@ function crearSitio({ raiz, puerto, falsoUrl, rutaApi, globalName, rt, etiqueta 
       if (url.pathname === '/manifest.json') nombre = 'manifest';
       else if (url.pathname.startsWith('/api/')) nombre = url.pathname.slice(5);
       if (nombre) {
-        if (!['restaurante', 'manifest'].includes(nombre)) { res.writeHead(404); res.end('{}'); return; }
+        if (!['restaurante', 'manifest', 'menu', 'disponibilidad', 'crear-pedido'].includes(nombre)) { res.writeHead(404); res.end('{}'); return; }
         const entradaApi = { etiqueta, host, metodo: req.method, ruta: url.pathname + url.search, api: true, t: Date.now(), dest: req.headers['sec-fetch-dest'], mode: req.headers['sec-fetch-mode'], cc: req.headers['cache-control'], ua: String(req.headers['user-agent']||'').slice(-30), cab: JSON.stringify(req.headers) };
         log.push(entradaApi);
         res.on('finish', () => { entradaApi.status = res.statusCode; });
@@ -274,6 +274,11 @@ function crearSitio({ raiz, puerto, falsoUrl, rutaApi, globalName, rt, etiqueta 
         if (nombre === 'restaurante' && estadoServidor.respuestaRestaurante) {
           res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(estadoServidor.respuestaRestaurante));
           return;
+        }
+        // Vercel entrega el cuerpo JSON ya leido en req.body (crear-pedido, pedido en mostrador, docs 27)
+        if (req.method === 'POST') {
+          const crudo = await new Promise((ok) => { const t = []; req.on('data', (c) => t.push(c)); req.on('end', () => ok(Buffer.concat(t).toString('utf8'))); });
+          try { req.body = crudo ? JSON.parse(crudo) : {}; } catch (e) { req.body = {}; }
         }
         req.query = Object.fromEntries(url.searchParams);
         await llamarApi(req, adaptar(res), url);
@@ -1301,6 +1306,7 @@ async function escenario(nombre, fn) {
   // ---------------------------------------------------------------------------------------------------------
   const SNAP = `(function(){
     // (la opcion nueva 'Datos de mi restaurante' del menu lateral, que el dueno ve, no existia en la version anterior: no se compara)
+    // (idem la opcion nueva 'Pedido en mostrador' (#menuMostrador, docs 27): cambio a proposito, solo se excusa ese boton)
     // las animaciones (el pulso de los pedidos nuevos) cambian el valor calculado con el tiempo: se congelan para comparar lo que la pagina DECLARA
     if (!document.getElementById('snap-quieto')) { var st = document.createElement('style'); st.id = 'snap-quieto'; st.textContent = '*,*::before,*::after{animation:none !important;transition:none !important}'; document.head.appendChild(st); }
     var out = [];
@@ -1309,7 +1315,7 @@ async function escenario(nombre, fn) {
       var e = els[i];
       /* CAMBIO A PROPOSITO (parte B de las opciones): un boton nuevo "Opciones: quitar y extras" en la edicion rapida de cada producto (oculto hasta abrir el editor). Se excusa SOLO ese boton. */
       if (e.matches('.btn-mas[data-opciones]')) continue;
-      if (e.closest('#rp-estado') || e.closest('#datosBtn') || e.closest('#ayudaMedianoche') || e.closest('label.medianoche') || e.closest('#avisoVigencia') || e.hasAttribute('data-pr-rol') || e.tagName === 'SCRIPT' || e.tagName === 'STYLE' || e.tagName === 'IFRAME') continue;
+      if (e.closest('#rp-estado') || e.closest('#datosBtn') || e.closest('#menuMostrador') || e.closest('#ayudaMedianoche') || e.closest('label.medianoche') || e.closest('#avisoVigencia') || e.hasAttribute('data-pr-rol') || e.tagName === 'SCRIPT' || e.tagName === 'STYLE' || e.tagName === 'IFRAME') continue;
       var cs = getComputedStyle(e);
       var propios = Array.prototype.filter.call(e.childNodes, function(n){return n.nodeType === 3;}).map(function(n){return n.nodeValue.replace(/\\s+/g,' ').trim();}).filter(Boolean).join('|');
       var attrs = [];
@@ -2096,6 +2102,176 @@ async function escenario(nombre, fn) {
     await abrirHojaOpciones(mb);
     comprobar((await filasLista(mb)).length === 0, '17ab. En el dominio de B la lista de opciones del producto "taco" esta vacia (no ve las de A, aunque el id es el mismo)');
     comprobar(mc.errores.length === 0 && mb.errores.length === 0, '17ac. Sin errores de JavaScript (cajero y B)', [...mc.errores, ...mb.errores].join(' | '));
+    await srv('DELETE', `producto_opciones?restaurante_id=eq.${A.id}`);
+  });
+
+  await escenario('18. Pedido en mostrador (panel-mostrador.js): dueno y cajero lo ven y lo usan, la cocina no; se registra con el precio del servidor, entra al tablero marcado MOSTRADOR y un doble clic no lo duplica', async () => {
+    await srv('DELETE', `producto_opciones?restaurante_id=eq.${A.id}`);
+    await insertar('producto_opciones', [
+      { restaurante_id: A.id, producto_id: 'taco', id: 'sin-cebolla', tipo: 'quitar', nombre: 'Cebolla', precio: 0, orden: 0, activa: true },
+      { restaurante_id: A.id, producto_id: 'taco', id: 'extra-queso', tipo: 'extra', nombre: 'Queso', precio: 2000, orden: 10, activa: true }]);
+    const mostradorDe = (r) => srv('GET', `pedidos?restaurante_id=eq.${r.id}&origen=eq.mostrador&select=*&order=id.asc`);
+    const antes = (await mostradorDe(A)).length;
+    const menuAbierto = (pg) => pg.eval(`document.getElementById('menuLateral').classList.contains('open')`);
+    const abrirMenuLateral = async (pg) => { if (!(await menuAbierto(pg))) await pg.clic('#menuBtn'); await sleep(250); };
+    const itemVisible = (pg) => pg.eval(`(function(){var e=document.getElementById('menuMostrador');return !!e && !e.hidden && e.offsetParent!==null;})()`);
+
+    // ---- quien lo ve ----
+    const cocina = await panelDe('18-cocina', 'alfa.localhost', uCocina);
+    await abrirMenuLateral(cocina);
+    comprobar(!(await itemVisible(cocina)), '18a. La cocina NO ve "Pedido en mostrador" en el menu');
+    const dueno = await panelDe('18-dueno', 'alfa.localhost', uA);
+    await abrirMenuLateral(dueno);
+    comprobar(await itemVisible(dueno), '18b. El dueno ve "Pedido en mostrador"');
+    const cajero = await panelDe('18-cajero', 'alfa.localhost', uAB);
+    await abrirMenuLateral(cajero);
+    comprobar(await itemVisible(cajero), '18c. El cajero ve "Pedido en mostrador"');
+    const cierraMenu = async (pg) => { if (await menuAbierto(pg)) await pg.clic('#menuCerrar'); };
+
+    // ---- el dueno lo abre ----
+    await dueno.clic('#menuMostrador');
+    await dueno.esperar(`function(){return document.querySelectorAll('.pm-prod').length>=1;}`, 8000, 'menu del mostrador');
+    comprobar(await dueno.eval(`document.querySelector('.pm-ventana').getAttribute('role')==='dialog' && /Pedido en mostrador/.test(document.querySelector('.pm-cab h2').textContent)`), '18d. Se abre la ventana "Pedido en mostrador" con los productos del menu');
+    comprobar((await dueno.eval(`document.querySelector('.pm-prod b').textContent`)) === 'Taco Alfa' && !(await dueno.eval(`Array.from(document.querySelectorAll('.pm-prod b')).some(function(b){return /Beta/.test(b.textContent);})`)),
+      '18e. Muestra el menu de ESTE restaurante (Taco Alfa), nunca el de otro');
+    const boton = () => dueno.eval(`(function(){var b=document.querySelector('.pm-enviar');return {t:b.textContent,d:b.disabled};})()`);
+    comprobar((await boton()).d === true, '18f. "Registrar" esta apagado mientras no haya productos ni forma de pago', JSON.stringify(await boton()));
+
+    // el producto tiene opciones: se abre el selector; se elige el extra de queso (+2000) y se agrega
+    await dueno.clic('.pm-prod');
+    await dueno.esperar(`function(){return !!document.querySelector('.pm-ops-caja');}`, 4000, 'selector de opciones');
+    comprobar(await dueno.eval(`/Extra: Queso/.test(document.querySelector('.pm-ops-caja').textContent) && /Sin Cebolla/.test(document.querySelector('.pm-ops-caja').textContent) && /\\+\\$2\\.000/.test(document.querySelector('.pm-ops-caja').textContent)`), '18g. El producto con opciones pregunta "Sin Cebolla" y "Extra: Queso +$2.000"');
+    await dueno.eval(`(function(){var cbs=document.querySelectorAll('.pm-ops-caja input[type=checkbox]');cbs[1].checked=true;document.querySelector('.pm-ok').click();return true;})()`);
+    await sleep(200);
+    comprobar(await dueno.eval(`/\\$12\\.000/.test(document.querySelector('.pm-total').textContent) && /Queso/.test(document.querySelector('.pm-linea small').textContent)`), '18h. La cuenta suma el extra: 1 x ($10.000 + $2.000) = $12.000', await dueno.eval(`document.querySelector('.pm-cuenta').textContent`));
+    await dueno.clic('.pm-cant button[aria-label^="Agregar uno"]');
+    comprobar(await dueno.eval(`/\\$24\\.000/.test(document.querySelector('.pm-total').textContent)`), '18i. Con 2 unidades el total es $24.000');
+    comprobar((await boton()).d === true && /Elige c/.test((await boton()).t), '18j. Sin forma de pago el boton sigue apagado y lo dice', JSON.stringify(await boton()));
+    await dueno.escribir('.pm-cuenta input[type=text], .pm-cuenta input:not([type])', 'Mesa 4');
+    await dueno.eval(`Array.from(document.querySelectorAll('.pm-opt')).filter(function(b){return /Transferencia/.test(b.textContent);})[0].click(); true`);
+    comprobar((await boton()).d === false && /Registrar y cobrar \$24\.000/.test((await boton()).t), '18k. Con productos y forma de pago el boton dice "Registrar y cobrar $24.000"', JSON.stringify(await boton()));
+
+    // doble clic rapido: un solo pedido
+    const t0 = Date.now();
+    await dueno.eval(`(function(){var b=document.querySelector('.pm-enviar');b.click();b.click();return true;})()`);
+    await dueno.esperar(`function(){return !document.querySelector('.pm-fondo');}`, 10000, 'cierre de la ventana');
+    await esperarDb(async () => (await mostradorDe(A)).length === antes + 1, 'pedido de mostrador guardado');
+    await sleep(500);
+    const filas = await mostradorDe(A); const p = filas[filas.length - 1];
+    comprobar(filas.length === antes + 1, '18l. Un doble clic en "Registrar" crea UN solo pedido', String(filas.length - antes));
+    comprobar(p.estado === 'nuevo' && p.estado_pago === 'aprobado' && p.pago_local === 'transferencia' && p.creado_por === uA.id && p.total === 24000 && p.cliente_nombre === 'Mesa 4' && p.tipo_pedido === 'local'
+      && p.items[0].cantidad === 2 && p.items[0].precio === 12000 && p.items[0].precio_base === 10000 && p.items[0].opciones.some((o) => o.id === 'extra-queso') && p.restaurante_id === A.id && /^MOS-/.test(p.referencia),
+      '18m. El pedido queda NUEVO, pagado por transferencia, con $24.000, nombre, extras, quien lo creo y su restaurante', JSON.stringify(p).slice(0, 300));
+    // aparece en el tablero con su insignia
+    await dueno.esperar(`function(){return Array.from(document.querySelectorAll('#board .pedido')).some(function(a){return /MOSTRADOR/.test(a.textContent);});}`, 8000, 'tarjeta de mostrador en el tablero');
+    const tarjeta = await dueno.eval(`(function(){var a=Array.from(document.querySelectorAll('#board .pedido')).filter(function(x){return /MOSTRADOR/.test(x.textContent);})[0];return {badge:a.querySelector('.badge-pagado').textContent,cliente:a.querySelector('.pedido-cliente').textContent,tel:!!a.querySelector('.pedido-tel'),columna:a.closest('.columna')?a.closest('.columna').textContent.slice(0,12):''};})()`);
+    comprobar(/MOSTRADOR · TRANSFERENCIA/.test(tarjeta.badge) && /\$24\.000/.test(tarjeta.badge) && tarjeta.cliente === 'Mesa 4' && tarjeta.tel === false, '18n. La tarjeta dice "MOSTRADOR · TRANSFERENCIA $24.000", con el nombre y sin enlace de telefono (no se dio)', JSON.stringify(tarjeta));
+    comprobar(Date.now() - t0 < 20000, '18o. Registrar tarda poco');
+
+    // ---- el cajero tambien; un precio que cambio avisa y se actualiza solo ----
+    await cajero.clic('#menuBtn'); await sleep(200);
+    await cajero.clic('#menuMostrador');
+    await cajero.esperar(`function(){return document.querySelectorAll('.pm-prod').length>=1;}`, 8000, 'menu del mostrador (cajero)');
+    await cajero.clic('.pm-prod'); await cajero.esperar(`function(){return !!document.querySelector('.pm-ops-caja');}`, 4000, 'selector (cajero)');
+    await cajero.eval(`document.querySelector('.pm-ok').click(); true`);
+    await cajero.eval(`Array.from(document.querySelectorAll('.pm-opt')).filter(function(b){return /Efectivo/.test(b.textContent);})[0].click(); true`);
+    await parchear('productos', `restaurante_id=eq.${A.id}&id=eq.taco`, { precio: 11000 });   // el precio sube mientras la ventana esta abierta
+    await cajero.eval(`document.querySelector('.pm-enviar').click(); true`);
+    await cajero.esperar(`function(){return /Cambi/.test(document.querySelector('.pm-error').textContent);}`, 8000, 'aviso de precio');
+    const sinGuardar = (await mostradorDe(A)).length === antes + 1;
+    await cajero.esperar(`function(){return /\\$11\\.000/.test(document.querySelector('.pm-total').textContent);}`, 8000, 'total actualizado');
+    comprobar(sinGuardar, '18p. Con el precio cambiado el servidor rechaza (409), no guarda nada, avisa y la cuenta se actualiza a $11.000 sola');
+    await cajero.eval(`document.querySelector('.pm-enviar').click(); true`);
+    await cajero.esperar(`function(){return !document.querySelector('.pm-fondo');}`, 10000, 'cierre (cajero)');
+    await esperarDb(async () => (await mostradorDe(A)).length === antes + 2, 'segundo pedido guardado');
+    const p2 = (await mostradorDe(A))[antes + 1];
+    comprobar(p2.pago_local === 'efectivo' && p2.total === 11000 && p2.creado_por === uAB.id && p2.cliente_nombre === 'Mostrador', '18q. Reintentado con el precio nuevo queda registrado por el cajero, en efectivo, $11.000, nombre "Mostrador"', JSON.stringify(p2).slice(0, 250));
+    await parchear('productos', `restaurante_id=eq.${A.id}&id=eq.taco`, { precio: 10000 });
+
+    // ---- el total real cambio entre la pantalla y el servidor (revision Opus M3): se avisa, no se guarda, y se confirma ----
+    const abrirVentana = async (pg) => { await pg.clic('#menuBtn'); await sleep(200); await pg.clic('#menuMostrador'); await pg.esperar(`function(){return document.querySelectorAll('.pm-prod').length>=1;}`, 8000, 'menu del mostrador'); };
+    const agregarTaco = async (pg, conExtra) => {
+      await pg.clic('.pm-prod'); await pg.esperar(`function(){return !!document.querySelector('.pm-ops-caja');}`, 4000, 'selector de opciones');
+      await pg.eval(`(function(){var cbs=document.querySelectorAll('.pm-ops-caja input[type=checkbox]');cbs[1].checked=${conExtra ? 'true' : 'false'};document.querySelector('.pm-ok').click();return true;})()`);
+      await sleep(150);
+    };
+    const elegirPago = (pg, nombre) => pg.eval(`Array.from(document.querySelectorAll('.pm-opt')).filter(function(b){return /${nombre}/.test(b.textContent);})[0].click(); true`);
+    await abrirVentana(dueno);
+    await elegirPago(dueno, 'Efectivo');
+    comprobar((await boton()).d === true, '18q1. Con forma de pago pero SIN productos "Registrar" sigue apagado', JSON.stringify(await boton()));
+    await agregarTaco(dueno, true);
+    // el /api/menu que llega despues es el VIEJO (como el menu en cache de 60 s de Vercel): el aviso del servidor debe bastar para mostrar el total real
+    await dueno.eval(`(async function(){ var real = window.__fetchReal || (window.__fetchReal = window.fetch); var viejo = null;
+      window.fetch = function(u, o){ if (String(u).indexOf('/api/menu') >= 0) { if (viejo) return Promise.resolve(new Response(viejo, { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        return real(u, o).then(function(r){ return r.clone().text().then(function(t){ viejo = t; return r; }); }); } return real(u, o); };
+      await window.fetch('/api/menu'); return true; })()`);
+    await parchear('producto_opciones', `restaurante_id=eq.${A.id}&id=eq.extra-queso`, { precio: 3000 });   // el extra sube mientras la ventana esta abierta
+    await dueno.eval(`document.querySelector('.pm-enviar').click(); true`);
+    await dueno.esperar(`function(){return /El total cambi/.test(document.querySelector('.pm-error').textContent);}`, 8000, 'aviso de total cambiado');
+    await sleep(300);
+    comprobar((await mostradorDe(A)).length === antes + 2 && await dueno.eval(`/\\$13\\.000/.test(document.querySelector('.pm-error').textContent) && /\\$13\\.000/.test(document.querySelector('.pm-total').textContent) && /Registrar y cobrar \\$13\\.000/.test(document.querySelector('.pm-enviar').textContent)`),
+      '18q2. Si el total real ya no es el de la pantalla (un extra cambio de precio) no se guarda nada, se avisa y la pantalla muestra el total real $13.000', JSON.stringify(await dueno.eval(`({e:document.querySelector('.pm-error').textContent,t:document.querySelector('.pm-total').textContent,b:document.querySelector('.pm-enviar').textContent})`)) + ' filas ' + ((await mostradorDe(A)).length - antes));
+    await dueno.eval(`document.querySelector('.pm-enviar').click(); true`);
+    await dueno.esperar(`function(){return !document.querySelector('.pm-fondo');}`, 10000, 'cierre tras confirmar el total');
+    await esperarDb(async () => (await mostradorDe(A)).length === antes + 3, 'pedido con el total confirmado');
+    comprobar((await mostradorDe(A))[antes + 2].total === 13000, '18q3. Al confirmar el cajero, el pedido se guarda con el total real ($13.000)');
+    await parchear('producto_opciones', `restaurante_id=eq.${A.id}&id=eq.extra-queso`, { precio: 2000 });
+
+    // ---- lo agotado no se puede agregar y una categoria apagada no se ve ----
+    await insertar('productos', { restaurante_id: A.id, id: 'agotado-x', nombre: 'Agotado Equis', descripcion: '', precio: 5000, categoria: 'principal', orden: 2, disponible: false });
+    await insertar('categorias', { restaurante_id: A.id, id: 'cat-off', nombre: 'Categoria Apagada', emoji: '', orden: 9, activa: false });
+    await insertar('productos', { restaurante_id: A.id, id: 'prod-off', nombre: 'Producto Apagado', descripcion: '', precio: 7000, categoria: 'cat-off', orden: 1, disponible: true });
+    await dueno.eval(`if (window.__fetchReal) window.fetch = window.__fetchReal; true`);   // vuelve el /api/menu de verdad
+    await abrirVentana(dueno);
+    const vista = await dueno.eval(`(function(){var ag=Array.from(document.querySelectorAll('.pm-prod')).filter(function(b){return /Agotado Equis/.test(b.textContent);})[0];
+      return {agotado: !!ag && ag.disabled && /Agotado$/.test(ag.querySelector('span').textContent), apagada: /Categoria Apagada|Producto Apagado/.test(document.querySelector('.pm-menu').textContent)};})()`);
+    comprobar(vista.agotado && !vista.apagada, '18q3b. Un producto agotado sale apagado ("Agotado") y una categoria apagada no se muestra', JSON.stringify(vista));
+    await dueno.eval(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})); true`);
+    await sleep(200);
+    await srv('DELETE', `productos?restaurante_id=eq.${A.id}&id=in.(agotado-x,prod-off)`); await srv('DELETE', `categorias?restaurante_id=eq.${A.id}&id=eq.cat-off`);
+
+    // ---- la respuesta se pierde o llega un error 500 DESPUES de que el servidor guardo: el pedido se congela y el reintento no lo duplica (revision Opus M4) ----
+    let esperadas = antes + 3;
+    for (const modo of ['red caida', 'error 500']) {
+      await abrirVentana(dueno);
+      await agregarTaco(dueno, false);
+      await elegirPago(dueno, 'Efectivo');
+      await dueno.eval(`(function(){ window.__claves = []; window.__perder = true; var real = window.__fetchReal || (window.__fetchReal = window.fetch);
+        window.fetch = function(u, o){ if (String(u).indexOf('crear-pedido') >= 0) { window.__claves.push(JSON.parse(o.body).clave);
+          if (window.__perder) { window.__perder = false; return real(u, o).then(function(){ ${modo === 'red caida' ? "throw new TypeError('respuesta perdida');" : "return new Response('{}', { status: 500 });"} }); } }
+          return real(u, o); }; return true; })()`);
+      await dueno.eval(`document.querySelector('.pm-enviar').click(); true`);
+      await dueno.esperar(`function(){return /no s. si el pedido/.test(document.querySelector('.pm-error').textContent);}`, 8000, 'aviso de respuesta perdida');
+      esperadas++;
+      await esperarDb(async () => (await mostradorDe(A)).length === esperadas, 'pedido guardado aunque se perdio la respuesta');
+      const congelado = await dueno.eval(`(function(){var b=document.querySelector('.pm-enviar');return {boton:b.textContent,habilitado:!b.disabled,
+        campos:Array.from(document.querySelectorAll('.pm-cuenta input, .pm-cuenta textarea, .pm-opt, .pm-cant button, .pm-prod')).every(function(e){return e.disabled;})};})()`);
+      comprobar(congelado.campos && congelado.habilitado && /Reintentar/.test(congelado.boton), `18q4. (${modo}) Tras no saber si se guardo el pedido queda congelado (no se puede editar) y el boton dice "Reintentar"`, JSON.stringify(congelado));
+      await dueno.eval(`document.querySelector('.pm-enviar').click(); true`);
+      await dueno.esperar(`function(){return !document.querySelector('.pm-fondo');}`, 10000, 'cierre tras el reintento');
+      await sleep(400);
+      const claves = await dueno.eval(`window.__claves`);
+      comprobar((await mostradorDe(A)).length === esperadas && claves.length === 2 && claves[0] === claves[1], `18q5. (${modo}) El reintento va con la MISMA clave y no duplica el pedido (sigue habiendo uno solo)`, JSON.stringify(claves));
+      await dueno.eval(`delete window.__claves; true`);
+    }
+
+    // ---- escape cierra; sin sesion no registra ----
+    await dueno.clic('#menuBtn'); await sleep(200); await dueno.clic('#menuMostrador');
+    await dueno.esperar(`function(){return !!document.querySelector('.pm-fondo');}`, 5000, 'reabrir');
+    await dueno.eval(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})); true`);
+    await sleep(200);
+    comprobar(!(await dueno.eval(`!!document.querySelector('.pm-fondo')`)), '18r. Escape cierra la ventana sin registrar nada');
+    comprobar((await mostradorDe(A)).length === antes + 5 && (await mostradorDe(B)).length === 0, '18s. No hay pedidos de mostrador de mas, y ninguno aparece en el restaurante B');
+    comprobar(cocina.errores.length === 0 && dueno.errores.length === 0 && cajero.errores.length === 0, '18t. Sin errores de JavaScript', [...cocina.errores, ...dueno.errores, ...cajero.errores].join(' | '));
+    // ---- el historial dice que se pago en el local y como (sin telefono no hay enlace de llamada) ----
+    const refMos = (await mostradorDe(A))[antes].referencia;
+    const hm = await abrir('18-historial', URL_N('alfa.localhost') + '/historial.html'); await iniciarSesion(hm, uAB); await appAbierta(hm);
+    await hm.clic('.pestanas button[data-vista=buscar]');
+    await hm.escribir('#bReferencia', refMos); await hm.clic('#btnBuscar');
+    await hm.esperar(`function(){return document.querySelectorAll('#resultados .pedido').length >= 1 && document.getElementById('resultados').textContent.includes(${JSON.stringify(refMos)});}`, 8000, 'busqueda del pedido de mostrador');
+    const hmv = await hm.eval(`JSON.stringify({texto:document.getElementById('resultados').textContent, tel:document.querySelectorAll('#resultados a[href^="tel:"]').length})`).then(JSON.parse);
+    comprobar(/Pagado en el local · Transferencia/.test(hmv.texto) && hmv.tel === 0 && !/aprobado/.test(hmv.texto), '18u. Historial: el pedido de mostrador dice "Pagado en el local · Transferencia" y no muestra enlace de telefono vacio', JSON.stringify(hmv).slice(0, 300));
+    comprobar(hm.errores.length === 0, '18v. Sin errores de JavaScript en el historial');
     await srv('DELETE', `producto_opciones?restaurante_id=eq.${A.id}`);
   });
 

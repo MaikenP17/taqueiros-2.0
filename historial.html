@@ -602,6 +602,7 @@ async function buscar(){
     data.map(pintarPedido).join("");
 }
 
+const PAGOS_LOCALES = { efectivo:"Efectivo", transferencia:"Transferencia", datafono:"Datáfono" };
 function pintarPedido(p){
   const marca = p.estado === "entregado" ? "entregado"
               : p.estado === "cancelado" ? "cancelado" : "activo";
@@ -631,13 +632,16 @@ function pintarPedido(p){
 
     '<div class="ped-detalle">' +
       dato("Referencia", escapar(p.referencia)) +
-      dato("Teléfono", '<a href="tel:+57' + escapar(p.cliente_telefono) + '">' + escapar(p.cliente_telefono) + '</a>') +
+      dato("Teléfono", p.cliente_telefono ? '<a href="tel:+57' + escapar(p.cliente_telefono) + '">' + escapar(p.cliente_telefono) + '</a>' : "") +
       dato("Correo", escapar(p.cliente_email)) +
       dato("Entrega", escapar(p.tipo_pedido)) +
       (p.tipo_pedido === "domicilio"
         ? dato("Dirección", escapar(p.direccion) + (p.barrio ? ", " + escapar(p.barrio) : "")) : "") +
       dato("Nota", escapar(p.indicaciones)) +
-      dato("Pago", escapar(p.estado_pago) + (p.wompi_metodo_pago ? " · " + escapar(p.wompi_metodo_pago) : "")) +
+      /* Pedido de mostrador (docs 27): se cobro en el local; la forma de pago es pago_local, no un metodo de Wompi */
+      dato("Pago", p.origen === "mostrador"
+        ? "Pagado en el local · " + escapar(PAGOS_LOCALES[p.pago_local] || "en el local")
+        : escapar(p.estado_pago) + (p.wompi_metodo_pago ? " · " + escapar(p.wompi_metodo_pago) : "")) +
       dato("Pagado", p.pagado_en ? fechaHora(p.pagado_en) : "") +
 
       '<div class="items">' + items +
