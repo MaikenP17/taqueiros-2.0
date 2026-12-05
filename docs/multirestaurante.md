@@ -4079,7 +4079,7 @@ Sin huecos ni regresiones para restaurantes con `comandas` encendida (RPC del pa
 
 **Resultado real (2026-12-05):** respaldo hecho antes (`respaldos/2026-12-05_01-05-23`, copiado fuera del repo). Ojo: el respaldo siempre da 1 aviso, `auditoria_superadmin` con 403, **a propósito** (esa tabla es solo de agregar y ni la llave de servicio la lee; el aviso del script es esperado). SQL 20 corrido en el SQL Editor: **11 filas en OK**; la informativa dio 1 restaurante con `comandas` apagada (`prueba-ensayo-basico`, el de prueba del plan Básico). Después: `/api/restaurante`, `/api/menu` y `/api/estado` responden 200 y The Northe Burgers sigue con `comandas: true`. **Paso 3 verificado (2026-12-05):** con la sesión de Carlos, el historial lee pedidos viejos y el pedido de prueba #049 (Big Norte «sin salsa rosa», pagado $26.000 con Wompi sandbox) entró al panel, pasó a «En preparación» y siguió ahí tras recargar: lectura y escritura funcionan con el SQL 20 puesto. Esto además cubre la prueba física de un pedido con Wompi sandbox con opciones; falta la impresión real en la térmica.
 
-## 27. Pedidos de mostrador (SQL 21) — HECHO EN LOCAL, SQL 21 SIN APLICAR en la base real
+## 27. Pedidos de mostrador (SQL 21) — EN PRODUCCIÓN desde 2026-12-05 (SQL 21 aplicado, 14 OK; push c925657)
 
 El dueño o el cajero digita en el panel el pedido de un cliente que está en el local (o que llamó) y lo cobra en el momento: **efectivo, transferencia o datáfono**. No pasa por Wompi. Entra al tablero como cualquier otro pedido (columna «Nuevo», comanda para la cocina) pero marcado **MOSTRADOR** y «pagado en el local». Cierra además los hallazgos viejos **R5** (un usuario con sesión podía insertar pedidos directo en la base) y **R6** (podía cambiar cualquier columna de un pedido).
 
@@ -4129,3 +4129,5 @@ Contra la base real, `probar-servidor-multirestaurante.mjs` comparte `escenarios
 3. Con Carlos, `git push origin main` desde la terminal; verificar que Vercel quede en Ready y `/api/menu`, `/api/estado`, `/api/restaurante` en 200 y `POST /api/superadmin` sin sesión 401.
 4. Probar un pedido real de mostrador en el panel (efectivo) y ver que entra a «Nuevo» como MOSTRADOR.
 Si se sube el código antes que el SQL, solo falla el mostrador (500); lo demás sigue igual.
+
+**Estado real (2026-12-05):** pasos 1 a 3 HECHOS (respaldo `respaldos/2026-12-05_03-10-26` copiado fuera del repo; SQL 21 con 14 filas OK y 33 pedidos web intactos; push 6d6bede..c925657 con Vercel verificado: superadmin 401/401/405, menu/estado/restaurante 200, mostrador sin sesión 401). Falta el paso 4 (pedido real) y decidir M1.
