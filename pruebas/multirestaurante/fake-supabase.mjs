@@ -83,6 +83,13 @@ export async function levantar({ puerto = 54329, migrar = true, validarConfig = 
       const malas19 = r19[r19.length - 1].rows.filter((x) => x.estado !== 'OK');
       if (malas19.length) throw new Error('SQL 19 con comprobaciones en FALLA: ' + malas19.map((x) => x.verificacion).join(' | '));
     }
+    // SQL 20 (las politicas de pedidos exigen el modulo "comandas"). SQL20_NO=1 lo omite (para probar el codigo ANTES de correrlo).
+    const f20 = process.env.SQL20_ARCHIVO || path.join(REPO, 'supabase', '20-blindar-comandas.sql');
+    if (!process.env.SQL20_NO && !process.env.SQL13_NO && !process.env.SQL12_NO && fs.existsSync(f20)) {
+      const r20 = await db.exec(fs.readFileSync(f20, 'utf8'));
+      const malas20 = r20[r20.length - 1].rows.filter((x) => x.estado !== 'OK');
+      if (malas20.length) throw new Error('SQL 20 con comprobaciones en FALLA: ' + malas20.map((x) => x.verificacion).join(' | '));
+    }
     if (validarConfig === false && !process.env.VALIDAR_CONFIG && !process.env.SQL13_NO && !process.env.SQL12_NO) {
       await db.exec('alter table public.restaurantes disable trigger restaurantes_validar_config');
     }
