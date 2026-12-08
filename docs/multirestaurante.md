@@ -114,7 +114,7 @@ los permisos por defecto reales de Supabase, y si hay algo más en el bucket.
 | `restaurantes` | `id`, `slug` único (minúsculas, números y guiones; sirve para subdominio), `nombre`, `estado` (`prueba`/`activo`/`suspendido`), `plan` (`completo`/`basico`/`comandas`), `modalidad_pago` (`mensual`/`unico`), `vigente_hasta` (nulo = sin vencimiento), `dias_gracia` (5), `modulos` jsonb (`pasarela`, `seguimiento`, `comandas`, `impresion`, todos activos), `zona_horaria` (`America/Bogota`), `hora_corte_jornada` (5 a. m.), `config` jsonb (vacío; el siguiente paso lo llena), `creado_en`. **Ninguna lógica usa plan, módulos, estado ni vigencia todavía.** |
 | `restaurante_secretos` | Una fila por restaurante con las llaves de Wompi (publica/integridad/eventos, test y prod), CallMeBot (teléfono y apikey) y `otros` jsonb. **Sin políticas y sin privilegios para `anon` ni `authenticated`**: solo el servidor. Hoy esos valores viven en variables de entorno de Vercel; el siguiente paso los pasa aquí. Quedó vacía. |
 | `miembros` | `(user_id, restaurante_id)` PK, `rol` (`dueno`/`cajero`/`cocina`), `activo`. Lo de `personal` pasó aquí como `dueno` de Taqueiros. |
-| `superadmins` | `user_id`. Solo para Carlos. **No se agregó a nadie**: hay un `INSERT` comentado en el SQL. |
+| `superadmins` | `user_id`. Solo para Maiken. **No se agregó a nadie**: hay un `INSERT` comentado en el SQL. |
 | `contadores_pedido` | Contador atómico del número de pedido por restaurante. |
 | `tarifas_domicilio` | `(restaurante_id, hasta km, precio)`; `precio` nulo = fuera de cobertura. Cargada con las 5 tarifas del código (2 km $5.000 · 4 km $7.000 · 6 km $9.000 · 8 km $12.000 · +8 km fuera de cobertura). El código **sigue leyendo las suyas**. |
 
@@ -256,7 +256,7 @@ cualquier registro cambie de restaurante.
 4. **`configuracion` y `salud`: crear/borrar solo superadmin/servidor.** La fila la crea el alta del restaurante;
    que un dueño pudiera borrarla dejaría el local sin horario. El dueño sí actualiza la configuración.
 5. **El dueño edita `nombre` y `config` de su restaurante, no el resto.** Plan, estado, vigencia, módulos, slug,
-   zona y hora de corte son comerciales: los cambia Carlos (servidor/superadmin). Se hace con un trigger.
+   zona y hora de corte son comerciales: los cambia Maiken (servidor/superadmin). Se hace con un trigger.
 6. **Cocina cambia el estado y nada más** (más las columnas de impresión, porque el PC de la cocina imprime). Un
    trigger lo impone a nivel de columna; RLS por sí sola no puede.
 7. **UUID fijo para Taqueiros** y `restaurante_taqueiros_id()` como función constante: el valor por defecto
@@ -452,7 +452,7 @@ El falso (`fake-supabase.mjs`) no es PostgREST: cubre lo que usan los scripts (f
 actualizar, borrar, `rpc`, Auth y Storage) y aplica los roles y RLS igual por petición, pero **no** reproduce los
 códigos de error exactos ni los límites reales de Supabase; por eso no sustituye la corrida real.
 
-**Solo se pueden correr contra la base real (pendiente de Carlos):** el SQL 10 sobre el esquema verdadero (por si
+**Solo se pueden correr contra la base real (pendiente de Maiken):** el SQL 10 sobre el esquema verdadero (por si
 hay objetos que el repo no conoce); `probar-aislamiento.mjs` con PostgREST, Auth y Storage reales (códigos HTTP
 reales, límites de tamaño/MIME del bucket, política de `storage.objects` con el dueño real de la tabla);
 **Realtime con sesiones reales** (que el evento de B no llegue a A); los permisos por defecto reales de Supabase
@@ -943,7 +943,7 @@ mostró que quitar el filtro de `actualizarPedidoPorReferencia`, `marcarReembols
 salud solo lo detectaba la prueba de "restaurante inválido" y no un cruce real; y que la prueba de suspensión inmediata no
 dejaba al restaurante en caché como activo. Se agregaron esas pruebas.
 
-**Solo se puede probar contra la base real (pendiente de Carlos):** el SQL 11 sobre el esquema verdadero; los códigos de error
+**Solo se puede probar contra la base real (pendiente de Maiken):** el SQL 11 sobre el esquema verdadero; los códigos de error
 reales de PostgREST (la transición sin tabla reconoce `PGRST205` y `42P01`); que `/auth/v1/user` acepte la llave secreta en
 `apikey` con el JWT del usuario como Bearer (lo mide `supabase/diagnosticar-auth.mjs`, variante B; ver 12.12; si no
 funciona, definir `SUPABASE_PUBLISHABLE_KEY` en Vercel: `api/_sesion.js` la usa si existe); que la caché del borde de Vercel
@@ -1202,7 +1202,7 @@ pie `LOS TAQUEIROS · PEDIDO WEB` del ticket impreso (`ticket-comanda.js`), que 
 
 ### 14.3 Forma del JSON de configuración (`restaurantes.config`)
 
-El dueño edita `nombre` y `config`; el resto de la fila es de Carlos. `config` es un objeto; **solo** lo de abajo llega al
+El dueño edita `nombre` y `config`; el resto de la fila es de Maiken. `config` es un objeto; **solo** lo de abajo llega al
 navegador, y solo validado. Todo es opcional: lo que falta se ve neutro.
 
 ```jsonc
@@ -1447,7 +1447,7 @@ cargar su `tarifas_domicilio`, `wompi_modo` y llaves, y su dominio en `restauran
   pruebas del formato de `/api/restaurante`, `probar-compatibilidad` (mismo motivo) y `probar-aislamiento` (un pedido nuevo se
   abre con su token).
 
-**Solo se pueden probar contra la base real o en producción (pendiente de Carlos):** el SQL 12 sobre el esquema verdadero
+**Solo se pueden probar contra la base real o en producción (pendiente de Maiken):** el SQL 12 sobre el esquema verdadero
 (paso 2); las tres verificaciones del paso 3; que Vercel respete la reescritura `/manifest.json` → `/api/manifest` (con el
 archivo estático ya borrado) y el caché del borde por dominio (P5); el widget **real** de Wompi (las pruebas usan uno
 simulado) y un pago sandbox de punta a punta; la impresora física; que `taqueiros-2-0.vercel.app` en el navegador real
@@ -1710,7 +1710,7 @@ Remove-Item Env:SUPABASE_SERVICE_ROLE_KEY
   `e2e.js` y su servidor falso (ahora entrega `/api/restaurante` armado con el mismo código del servidor, la tabla `miembros`, filtros por restaurante y canales
   con filtro), `front.mjs` (nombre del objeto global, versión del service worker) y `fake-supabase.mjs` (ahora respeta `.single()`).
 
-**Solo se puede probar contra la base real o en producción (pendiente de Carlos):** el inicio de sesión real con tu cuenta y la fila real de `miembros`
+**Solo se puede probar contra la base real o en producción (pendiente de Maiken):** el inicio de sesión real con tu cuenta y la fila real de `miembros`
 (paso 1 de 15.9); que Realtime real acepte el filtro `restaurante_id=eq.<uuid>` en las tres tablas (el protocolo es el estándar de Supabase y el cliente real lo
 acepta en la prueba, pero el servidor real lo valida él mismo); la subida real de fotos a `{restaurante_id}/` con las políticas reales (las políticas son las del
 SQL 10, que `probar-aislamiento.mjs` ya verifica contra la base real); la **impresora física** y `--kiosk-printing`; Google Fonts reales; el service worker real
@@ -2017,7 +2017,7 @@ te los nombra: arréglalos (cambia o quita la foto en menu-admin) o vuelve al pa
   `escenarios-servidor.mjs` (sus restaurantes de prueba ahora tienen una config **válida**; las pruebas de "dato hostil en la config" siguen corriendo en la batería local, donde se apaga **solo** el trigger de validación con
   `levantar({ validarConfig: false })`, y contra la base real pasan a comprobar que la base **rechaza** ese dato con `23514` sin cambiar nada), y los scripts viejos de 16.2.
 
-**Solo se puede probar contra la base real (pendiente de Carlos):** el SQL 13 y el 14 sobre el esquema verdadero (por si hay tablas/políticas que el repo no conoce: la inspección del paso 2 lo anticipa); que
+**Solo se puede probar contra la base real (pendiente de Maiken):** el SQL 13 y el 14 sobre el esquema verdadero (por si hay tablas/políticas que el repo no conoce: la inspección del paso 2 lo anticipa); que
 `has_table_privilege`/`atthasdef` se comporten en Supabase como en PGlite (son catálogo estándar); `probar-aislamiento.mjs` completo con Realtime real y códigos HTTP reales de PostgREST; que la API `copy` de Storage real se
 comporte como el falso (no pisa un destino existente → 409; copia el contenido y el tipo) y que `DELETE /storage/v1/object/productos` con `{prefixes:[…]}` borre de verdad; la lectura pública real de las
 direcciones nuevas; el recorrido a mano del panel y de menu-admin; un pago real con Wompi.
@@ -2314,7 +2314,7 @@ node pruebas/multirestaurante/mutaciones-15.mjs           # revision por mutacio
   que antes), `probar-menu-rls`, `probar-impresion-rls` y `probar-categoria-apagada` en orden. **Cambió lo esperado solo en:** `e2e.js` (el orden de las opciones del menú ahora incluye "Datos de mi restaurante", que ve el dueño de esa prueba),
   `front.mjs` (apaga el trigger del horario porque guarda a propósito un mensaje hostil) y `panel.mjs` (lo mismo para el horario hostil y la comparación "Taqueiros idéntico" ignora la opción nueva del menú).
 
-**Solo se puede probar contra la base real o en producción (pendiente de Carlos):** el SQL 15 sobre el esquema verdadero (incluye que el horario real de Taqueiros pase las reglas: si no, el SQL lo dice y no cambia nada) y los scripts de `supabase/`;
+**Solo se puede probar contra la base real o en producción (pendiente de Maiken):** el SQL 15 sobre el esquema verdadero (incluye que el horario real de Taqueiros pase las reglas: si no, el SQL lo dice y no cambia nada) y los scripts de `supabase/`;
 que **Vercel real** se comporte como documenta (17.8: funciones = 6, `req.url`/`req.query` tras la reescritura, el cron de Vercel por la reescritura, la redirección por User-Agent en `/`, `includeFiles`); los depuradores de enlaces y WhatsApp real; un pago con
 Wompi sandbox de punta a punta (el webhook es el mismo archivo de siempre); la impresora física; y el recorrido del formulario con tu cuenta real.
 
@@ -2537,7 +2537,7 @@ reversa y los aplicas tú (19.10).
 ### 19.3 El ciclo de vigencia
 
 Se calcula **al consultar** (sin cron) con `restaurantes.estado`, `vigente_hasta` y `dias_gracia`, en la **zona horaria del restaurante** (el día de `vigente_hasta` todavía se sirve completo). `vigente_hasta` nulo = sin vencimiento (**Taqueiros queda así y no cambia**).
-El estado `vencido` y el `gracia` **no se guardan**: salen de la cuenta. La columna `estado` solo vale `prueba`, `activo` o `suspendido` (este último lo pone Carlos a mano).
+El estado `vencido` y el `gracia` **no se guardan**: salen de la cuenta. La columna `estado` solo vale `prueba`, `activo` o `suspendido` (este último lo pone Maiken a mano).
 
 | Vigencia | Cuándo | Recibe pedidos y firmas | Menú (`/api/menu`) | `/api/estado` y `/api/restaurante` | Webhook de Wompi y reembolso | Panel del dueño |
 |---|---|---|---|---|---|---|
@@ -2716,7 +2716,7 @@ Abre PowerShell en `D:\PAGINAS WEB!!!!!!\TAQUEIROS 2.0`. Las llaves se piden con
   `vista-previa.mjs` (2d: `index.html` es el de antes más los 4 cambios a propósito), `front.mjs` (el mensaje neutro y `24:00` como medianoche) y `panel.mjs` (la casilla `24:00` y el `value` de la hora de cierre); el escenario "alertas del horario con corte 01:00" ahora comprueba que la base lo rechaza (23514).
 * **Revisión por mutación del paso** (`mutaciones-16.mjs`): **77 mutaciones: 70 detectadas, 7 equivalentes declaradas con su razón, 0 sin detectar** (más un control: la copia limpia pasa todas las suites). Rompe a propósito, una por una, la comprobación de superadmin en cada función (y con actor nulo), los permisos de las funciones (a authenticated, a anon, las internas al servidor), cada defensa de la auditoría (privilegios de service_role, los tres triggers, RLS, el filtro de secretos), la cuenta de la vigencia (gracia, último día, prueba, zona horaria), la regla R4 y las demás reglas de los secretos, el límite de intentos, la comprobación de la tabla superadmins, el método, los campos de más, la clave temporal, la invalidación de la caché, la sesión con una llave sb_, el 401 de `?clave=`, la regla del horario (cierre igual, corte, 24:00, el formato en tres sitios) y la vigencia del servidor y del menú. **La primera pasada dejó pasar 4** y obligó a reforzar dos pruebas (la clave temporal ahora se mide estadísticamente en 300 claves; la caché se calienta con un menú y el cambio de la API tiene que verse enseguida, porque `crear-pedido` la invalida por su cuenta y lo tapaba) y a declarar dos equivalentes: el slug (la tabla tiene el mismo CHECK) y comprobar el restaurante antes de crear el usuario (el borrado del usuario si falla la asignación cubre lo mismo; quitadas las dos juntas sí se detecta). Equivalentes declaradas: esas dos, `asignar_miembro` con cualquier rol (el CHECK de la tabla), los detalles en un error de la base (no traen datos) y un 500 con el mensaje (ninguna prueba lo provoca con un secreto dentro), el borrado del usuario recién creado (solo falla en una carrera de milisegundos) y `llamarFuncionSuperadmin` con cualquier nombre (ninguna entrada del cliente llega ahí). Se repite con `node pruebas/multirestaurante/mutaciones-16.mjs` (~7 minutos).
 
-**Solo se puede probar contra la base real o en producción (pendiente de Carlos):** los SQL 16 y 16b sobre el esquema verdadero (en especial que el horario real de Taqueiros cumpla la regla nueva; si no, el 16b lo dice y no cambia nada); `supabase/probar-superadmin.mjs` con PostgREST y Auth reales (códigos HTTP reales, la API de administración de Auth y las reglas de contraseña del proyecto, que `crear_usuario` cumple con su clave de 20 caracteres);
+**Solo se puede probar contra la base real o en producción (pendiente de Maiken):** los SQL 16 y 16b sobre el esquema verdadero (en especial que el horario real de Taqueiros cumpla la regla nueva; si no, el 16b lo dice y no cambia nada); `supabase/probar-superadmin.mjs` con PostgREST y Auth reales (códigos HTTP reales, la API de administración de Auth y las reglas de contraseña del proyecto, que `crear_usuario` cumple con su clave de 20 caracteres);
 que `anon` y `authenticated` reciban de verdad `permission denied` en las funciones `sa_*` y en la auditoría (el simulador reproduce los privilegios por defecto de Supabase, pero no los event triggers de `supabase_admin`); R9/R10 (18.4) y la caché del borde (P5); Vercel real (7 funciones) y la barra del panel con una cuenta real.
 
 ### 19.12 Decisiones, riesgos aceptados y pendientes
@@ -2817,7 +2817,7 @@ Se **abrió cada foto** y se comparó con la descripción propuesta; las descrip
 | Pepsi, Sprite | Personal, bien fría. | Lata, bien fría. | latas |
 | Big Norte, Lil Norte, Chori Norte, Agua | (sin cambio) | (sin cambio) | coinciden (Agua: botella Cristal de 600 ml) |
 
-(Decisión de Carlos: Smoky Norte **no** menciona carne desmechada aunque la foto parezca mostrarla.)
+(Decisión de Maiken: Smoky Norte **no** menciona carne desmechada aunque la foto parezca mostrarla.)
 
 ### 20.4 Los textos finales (para aprobar)
 
@@ -2831,7 +2831,7 @@ Tono street, desenfadado, español de Colombia, sin mexicano. Conservan los marc
 * **Seguimiento:** "Suele estar listo en 25 – 40 minutos" · "Ya está en la plancha, unos 15 – 25 minutos más" · "El domiciliario va en camino, 10 – 20 minutos" · "¡Ya puedes pasar por él!" · "¡Buen provecho! 🍔" · frases "¡Recibimos tu pedido! 🍔", "Lo estamos preparando 🔥", "¡Va en camino! 🛵", "¡Tu pedido está listo! 🥡", "¡Entregado! 🎉".
 * **Ticket impreso:** el pie sale solo del nombre: "THE NORTHE BURGERS · PEDIDO WEB". **Aviso de CallMeBot:** "🍔 *NUEVO PEDIDO PAGADO*".
 
-**No se tocan** (decisión de Carlos): WhatsApp, teléfono, dirección, ciudad, región, ubicación (lat/lng), domicilio, horario (sigue 00:00–23:59; lo cambiará a mano), `cerrado_temporal`, `mensaje_cerrado` y las llaves públicas de Wompi. Los **30 pedidos de prueba** se conservan como historial.
+**No se tocan** (decisión de Maiken): WhatsApp, teléfono, dirección, ciudad, región, ubicación (lat/lng), domicilio, horario (sigue 00:00–23:59; lo cambiará a mano), `cerrado_temporal`, `mensaje_cerrado` y las llaves públicas de Wompi. Los **30 pedidos de prueba** se conservan como historial.
 
 ### 20.5 Lo que no cambia, y el slug
 
@@ -2922,7 +2922,7 @@ Hoy la tarjeta de WhatsApp/Instagram usa el **logo** (`marca.logo || marca.icono
 * **Riesgo:** **bajo en el resultado, medio en el proceso**: lo delicado es reescribir la función de validación (un error la dejaría rechazando toda config o aceptando de más), y el contrato de la vista previa (57 pruebas fijan su forma). Se mitiga con SQL aparte + reversa + pruebas existentes comparando versiones.
 * **Alternativa sin riesgo:** hacer que `datosVistaPrevia` prefiera `icono_512` (cuadrado, ya existe) al logo: una línea de código, sin SQL ni claves nuevas; WhatsApp muestra bien una miniatura cuadrada. No se hizo porque cambia el comportamiento ya cubierto por las 57 pruebas.
 
-### 20.11 Pasos para Carlos en Windows (orden exacto) y pasos externos
+### 20.11 Pasos para Maiken en Windows (orden exacto) y pasos externos
 
 **Aplicar** (cada paso espera tu captura antes del siguiente):
 1. **Respaldo** (ya hecho antes de empezar; repítelo si pasó más de un día): `node supabase/exportar-respaldo.mjs` con la llave cargada así: `$k = Read-Host "Llave SECRETA" -AsSecureString` y `$env:SUPABASE_SERVICE_ROLE_KEY = [System.Net.NetworkCredential]::new('', $k).Password`; al final `Remove-Item Env:SUPABASE_SERVICE_ROLE_KEY`.
@@ -2964,7 +2964,7 @@ Hoy la tarjeta de WhatsApp/Instagram usa el **logo** (`marca.logo || marca.icono
 
 El sitio público (menú, carrito, formularios, confirmación y seguimiento) pasa de oscuro (fondo marrón con degradado y rayas, logo dentro de una caja crema) a **claro y minimalista**: fondo crema liso, encabezado con solo el logo transparente, portada sin cajas, tarjetas claras con borde fino y sombra suave, botones rojos con texto crema. El **panel de comandas, `menu-admin.html` e `historial.html` siguen oscuros** (los usa el personal en la cocina). **No hay SQL nuevo** (el último sigue siendo el 17), no se tocó lógica (pedidos, pagos, Realtime, impresión, seguimiento, sesiones, vigencia, horarios, redes, contratos de API) y no hay dependencias ni funciones de Vercel nuevas (siguen 7 de 12).
 
-**Sobre el mockup.** El encargo decía que la fuente de verdad visual era `Recursos\NORTHE-NUEVO\mockup\mockup-inicio.png`. Ese archivo es **idéntico byte a byte al logo transparente** (mismo MD5, `e02f7720a2f12337c6f85c3a9b8d4418`, y el mismo tamaño de 1 797 822 bytes): se copió el logo con otro nombre y no trae el diseño. Se trabajó, por tanto, **solo con la descripción escrita del encargo** (versión móvil de la portada) y se extendió el mismo criterio al resto. **Pendiente:** que Carlos mande el mockup real y se compare contra las capturas (20.14.7); si difiere, son ajustes de CSS dentro del bloque del tema, sin tocar nada más.
+**Sobre el mockup.** El encargo decía que la fuente de verdad visual era `Recursos\NORTHE-NUEVO\mockup\mockup-inicio.png`. Ese archivo es **idéntico byte a byte al logo transparente** (mismo MD5, `e02f7720a2f12337c6f85c3a9b8d4418`, y el mismo tamaño de 1 797 822 bytes): se copió el logo con otro nombre y no trae el diseño. Se trabajó, por tanto, **solo con la descripción escrita del encargo** (versión móvil de la portada) y se extendió el mismo criterio al resto. **Pendiente:** que Maiken mande el mockup real y se compare contra las capturas (20.14.7); si difiere, son ajustes de CSS dentro del bloque del tema, sin tocar nada más.
 
 #### 20.14.1 El interruptor y cómo apagarlo
 
@@ -3000,7 +3000,7 @@ if(TEMA_CLARO) document.body.classList.add("tema-claro");
 | Tema | Decisión |
 |---|---|
 | Pie de página | **Se queda oscuro** (marrón de la marca), como ancla visual; su logo va en un chip crema por lo ya dicho. Con el color del `<body>` oscuro hubo que darle `color:var(--texto-claro)` al pie (sin eso, el nombre y las redes quedaban oscuro sobre oscuro: lo encontró la prueba de contraste en el navegador). |
-| Frase larga de la portada ("Street food con actitud…") | **Se dejó**, pequeña (13.6 px) y discreta, en marrón oscuro al 78 %, entre el logo y los botones. El mockup no la muestra: **Carlos decide si la quita** (se apaga con `ocultarSiVacio` poniendo el texto `tagline` vacío en la config, o con un `display:none` en el bloque). |
+| Frase larga de la portada ("Street food con actitud…") | **Se dejó**, pequeña (13.6 px) y discreta, en marrón oscuro al 78 %, entre el logo y los botones. El mockup no la muestra: **Maiken decide si la quita** (se apaga con `ocultarSiVacio` poniendo el texto `tagline` vacío en la config, o con un `display:none` en el bloque). |
 | "Desliza" (flecha animada del final de la portada) | Se **oculta** en el tema claro (no está en el diseño y sobra en una portada minimalista). |
 | Aviso de abierto / cerrado | **Abierto:** claro, con una línea verde de 3 px debajo (el verde sólido competía con la portada). **Cerrado:** mostaza sólido con texto oscuro, porque ese sí tiene que verse. Solo cambió su aspecto, no su lógica. |
 | Botones al pasar el mouse | `--rojo-oscuro` (no `--rojo-brillo`: con texto crema daba ≈ 3.5:1 y no cumple AA). |
@@ -3011,7 +3011,7 @@ if(TEMA_CLARO) document.body.classList.add("tema-claro");
 
 #### 20.14.4 El logo transparente: verificación, cómo se generó y cómo repetirlo
 
-* **Verificación del alfa** (el original de Carlos, `Recursos\NORTHE-NUEVO\northe_burgers_logo_transparente.png`, 1701×1464): canal alfa **real** (RGBA): **34.2 % de los píxeles con alfa 0**, las esquinas y los bordes con alfa 0, **0.27 % de semitransparentes** (el suavizado normal del borde) y la caja del contenido ocupa casi todo el lienzo. Sobre fondo crema los bordes salen limpios (sin cuadriculado, sin halos claros); sobre fondo oscuro se ve bien el rojo, el contorno y la sombra mostaza, pero **"THE" y la parte crema de "Burgers" se pierden** (texto negro y crema): por eso en el panel va sobre un chip crema. Si el alfa hubiera sido falso, el script se detiene y lo dice.
+* **Verificación del alfa** (el original de Maiken, `Recursos\NORTHE-NUEVO\northe_burgers_logo_transparente.png`, 1701×1464): canal alfa **real** (RGBA): **34.2 % de los píxeles con alfa 0**, las esquinas y los bordes con alfa 0, **0.27 % de semitransparentes** (el suavizado normal del borde) y la caja del contenido ocupa casi todo el lienzo. Sobre fondo crema los bordes salen limpios (sin cuadriculado, sin halos claros); sobre fondo oscuro se ve bien el rojo, el contorno y la sombra mostaza, pero **"THE" y la parte crema de "Burgers" se pierden** (texto negro y crema): por eso en el panel va sobre un chip crema. Si el alfa hubiera sido falso, el script se detiene y lo dice.
 * **Cómo se generó** (Python 3 + Pillow, ya instalados en el PC; no se agregó nada al proyecto; el original **no se modifica**):
 
 ```powershell
@@ -3206,7 +3206,7 @@ Se buscaron con `grep` todas las multiplicaciones precio × cantidad y las lectu
 
 Todo sigue funcionando y se probó (`SQL18_NO=1`, y las pruebas "[tabla ausente]" del grupo `opciones`): el pedido sin opciones funciona **exactamente igual** y no consulta la tabla; el menú responde 200 sin la clave `opciones`; un pedido **con** opciones responde **400** con un mensaje claro y genérico (sin nombres de tabla ni códigos de error) y no deja pedido. Si la tabla existe pero la base falla al leerla: el menú sale sin opciones, el pedido con opciones responde 503 y el pedido sin opciones no se entera.
 
-### 22.10 Las opciones propuestas (semilla del demo) — **Carlos debe aprobarlas o cambiarlas ANTES de aplicar el SQL**
+### 22.10 Las opciones propuestas (semilla del demo) — **Maiken debe aprobarlas o cambiarlas ANTES de aplicar el SQL**
 
 Salen de las descripciones **reales** de los 13 productos (SQL 17). Se puede quitar lo que la descripción menciona y que **no** es el producto base; nunca la carne, el pollo, la salchicha, el chorizo, el pan ni las papas. Los extras y sus precios son **de ejemplo**. Total: **57 opciones** (21 "quitar" y 36 extras).
 
@@ -3594,7 +3594,7 @@ Funciones y reglas (todas `SECURITY DEFINER`, `search_path` vacío, **sin `EXECU
 
 **Rechazos por falta de MFA.** Un superadmin **real** rechazado por no tener MFA deja **una** fila `rechazo_mfa` por superadmin cada **15 minutos** (la base lo decide, así que vale aunque haya varias instancias de Vercel; el servidor además evita llamarla de más). Guarda solo el nivel (`aal1`), el *nombre* de la acción pedida **si es una acción conocida** (si no, `null`) y la ventana. Los rechazos de quien **no** es superadmin no se registran aquí (siguen contando para el límite de IP y quedan en el log de Vercel sin datos). *Por qué así y no "uno por intento":* una pantalla que reintente llenaría la auditoría de ruido; una por ventana alcanza para ver que *alguien con la contraseña de un superadmin está llamando sin MFA*, que es lo único que interesa. Si el SQL 19 falta, la constancia se omite (solo queda una línea en el log) y la respuesta 403 no cambia.
 
-### 23.8 Si Carlos pierde el celular
+### 23.8 Si Maiken pierde el celular
 
 No hay botón, variable ni parámetro que apague la MFA en el servidor (a propósito). La salida es **borrar los factores de ese usuario** en Supabase Auth; entonces entra solo con su contraseña (aal1) y puede enrolar uno nuevo.
 
@@ -3612,7 +3612,7 @@ No hay botón, variable ni parámetro que apague la MFA en el servidor (a propó
 
 *Requisito de seguridad:* quien tiene la llave de servicio ya puede hacerlo todo, por eso esto es una herramienta de operador y **no** una acción de la API.
 
-### 23.9 Ajustes manuales de Auth en Supabase (para Carlos; no se tocó la configuración)
+### 23.9 Ajustes manuales de Auth en Supabase (para Maiken; no se tocó la configuración)
 
 Esto **no es código**. Los nombres de pantalla son los de la documentación oficial; donde no pude confirmar un nombre exacto, lo digo.
 
@@ -3653,7 +3653,7 @@ Esto **no es código**. Los nombres de pantalla son los de la documentación ofi
 3. **Fugas en las lecturas**: `ver_pedidos` devuelve `items` tal cual los guardó el servidor (JSON que **no es de fiar**, docs 22.17 H10: la pantalla debe pintarlo como texto) y datos personales de clientes (por diseño: es «entrar como»). `ver_config` devuelve la config pública completa (incluidas las llaves públicas de Wompi, que no son secretos).
 4. **Auditoría**: una sola constancia por ventana de 10 min (23.7); `reembolso` sigue aceptando a un superadmin con cualquier aal; la constancia de rechazo no incluye IP.
 5. **Límite de intentos en memoria**: sigue siendo por instancia de Vercel (frena pruebas a mano, no un ataque distribuido). La MFA de Supabase tiene su propio límite fijo (15 por minuto por IP).
-6. **Carlos queda sin acceso a la API hasta la parte 2**: su cuenta (`themaikenpro@gmail.com`) no tiene MFA todavía y ahora la API la rechaza con `mfa_requerida`. Es lo que se pidió; la pantalla de la parte 2 trae el alta del factor con QR.
+6. **Maiken queda sin acceso a la API hasta la parte 2**: su cuenta (`themaikenpro@gmail.com`) no tiene MFA todavía y ahora la API la rechaza con `mfa_requerida`. Es lo que se pidió; la pantalla de la parte 2 trae el alta del factor con QR.
 
 ### 23.12 Qué queda para la parte 2
 
@@ -3701,7 +3701,7 @@ Revisión hecha como atacante, **sin tocar la base real ni usar llaves reales**:
 | Protección de contraseñas filtradas: Pro o superior | CONFIRMADA |
 | MFA por teléfono es un complemento de pago | CONFIRMADA (75 USD al mes el primer proyecto) |
 
-**Pasos manuales corregidos para Carlos** (lo demás de 23.9 queda igual):
+**Pasos manuales corregidos para Maiken** (lo demás de 23.9 queda igual):
 
 * **Si pierdes el celular**: 23.8 sigue valiendo. Ahora, en cuanto `quitar-mfa.mjs --confirmar` borra el factor, cualquier token anterior deja de contar como MFA en el servidor **al instante**.
 * **Si sospechas que alguien robó tu sesión o tu contraseña**: (1) borra el factor con `quitar-mfa.mjs`; (2) **cambia la contraseña** (Supabase termina las sesiones al cambiarla, y el servidor rechaza los tokens de sesiones terminadas); (3) vuelve a activar la MFA; (4) revisa la auditoría (`listar_auditoria`) desde la pantalla.
@@ -3739,7 +3739,7 @@ Sources: [JWT fields](https://supabase.com/docs/guides/auth/jwt-fields) · [MFA]
 
 ## 24. La pantalla de superadministración (`superadmin.html`) — paso 3B, parte 2 de 2
 
-La parte 1 (sección 23) dejó el servidor listo: 22 acciones en `api/superadmin.js`, MFA obligatoria (aal2) y las lecturas de «entrar como». Esta parte es **la pantalla** con la que Carlos opera todo sin escribir comandos: entrar y activar la verificación en dos pasos, ver los restaurantes, darlos de alta, cobrar, suspender, cargar secretos y mirar un restaurante en solo lectura. **No hay SQL nuevo, ni cambios en `api/`, ni funciones nuevas de Vercel** (siguen 7 de 12).
+La parte 1 (sección 23) dejó el servidor listo: 22 acciones en `api/superadmin.js`, MFA obligatoria (aal2) y las lecturas de «entrar como». Esta parte es **la pantalla** con la que Maiken opera todo sin escribir comandos: entrar y activar la verificación en dos pasos, ver los restaurantes, darlos de alta, cobrar, suspender, cargar secretos y mirar un restaurante en solo lectura. **No hay SQL nuevo, ni cambios en `api/`, ni funciones nuevas de Vercel** (siguen 7 de 12).
 
 ### 24.1 Qué es y cómo se llega
 
@@ -3900,7 +3900,7 @@ Revisión hecha como atacante, **sin llaves reales ni tocar la base real**: lect
 
 **Lo que se comprobó y está bien** (sin hallazgo): **XSS**: cada salida al DOM pasa por `textContent` o nodos de texto (incluidos los mensajes de error del servidor, los `items` de pedidos sin sanear, la auditoría y la configuración aplanada); `h()` rechaza `style`, `href`, `src`, `srcdoc` y similares y nunca pone `on*` como atributo; no hay enlaces, `target=_blank` ni URLs armadas con datos; el QR es un `<img>` con `data:image/svg+xml` (un SVG como imagen no ejecuta scripts ni carga nada; la CSP lo permite con `img-src data:`); `el.style.*` solo recibe colores ya validados como `#RRGGBB` (la CSP no bloquea CSSOM). **CSP**: sintaxis correcta, sin `unsafe-*`, sin estilos ni scripts en línea en el HTML; los formularios no tienen `name`, así que un envío nativo no pondría nada en la URL. **Sesión y MFA**: sin bucles (`mfaEnCurso`), 401/403/429 manejados, el código TOTP no se guarda ni se registra, la clave del QR se borra, el no-superadmin recibe el mismo mensaje y se cierra su sesión. **«Entrar como»**: solo `SA.apiLectura` (lista blanca de 4 lecturas), sin campos ni formularios, la barra con la navegación y «Cerrar sesión» se oculta, el id es el del detalle; no hay estado compartido con las pestañas de escritura. **Secretos**: `type=password`, nunca se rellenan, se vacían antes de esperar la respuesta y en éxito y en error; «Reemplazar» y «Permitir repetidos» empiezan apagados y se apagan después de cada intento. **Escrituras**: un solo envío en todas (botón bloqueado; el pago con su bandera); el servidor valida **todo** lo que valida la pantalla (nombre 1 a 120 sin `<>` ni invisibles, nombre corto y lista de reservados idénticos, zona, correo, meses 1 a 36, monto, referencia y nota; colores, tarifas y config en los SQL 13 y 16). La pantalla es más estricta solo en los días de prueba (0 a 90; el servidor acepta cualquier fecha válida y solo lo llama un superadmin con MFA). **`sw.js`** no toca la pantalla (no intercepta navegaciones ni `.html` y solo guarda `/Recursos/`). **Script de borrado**: el nombre corto se valida con `^[a-z0-9]+(-[a-z0-9]+)*$` y va con `encodeURIComponent` (no se puede meter `or=`, comas, paréntesis, comodines, mayúsculas, espacios ni Unicode en el filtro de PostgREST); el id que devuelve la base se valida como UUID; el demo se rechaza por id; cada `DELETE` lleva `restaurante_id=eq.<id>`; `--aplicar` sin escribir el nombre corto exacto no borra; no imprime la llave (solo la lee del entorno); si falla a la mitad se puede repetir (lo ya borrado no vuelve; el restaurante sigue y el siguiente intento continúa); no toca auditoría, usuarios de Authentication ni fotos (y lo dice al final). **Archivos servidos**: ningún secreto, llave de servicio ni URL interna en los archivos de la pantalla (solo la URL y la llave **publicable** de `supabase-publico.js`).
 
-**Fuera de alcance de la revisión (anotados por Carlos):** (1) «SIN Sin tocineta» repetido en los pedidos de «entrar como»; (2) la columna «Restaurante» de la auditoría con el nombre corto; (3) «Ver resumen» en JSON crudo; (4) botón para regenerar la contraseña temporal. **(1), (2) y (3) se hicieron en 24.15; (4) sigue pendiente** (es una acción nueva del servidor y pide su propia revisión de seguridad).
+**Fuera de alcance de la revisión (anotados por Maiken):** (1) «SIN Sin tocineta» repetido en los pedidos de «entrar como»; (2) la columna «Restaurante» de la auditoría con el nombre corto; (3) «Ver resumen» en JSON crudo; (4) botón para regenerar la contraseña temporal. **(1), (2) y (3) se hicieron en 24.15; (4) sigue pendiente** (es una acción nueva del servidor y pide su propia revisión de seguridad).
 
 **Verificación de la documentación (sección 24) contra el código y la documentación oficial**
 
@@ -3920,7 +3920,7 @@ Revisión hecha como atacante, **sin llaves reales ni tocar la base real**: lect
 | 24.9: no toca auditoría, usuarios de Authentication ni fotos | CONFIRMADA (código y prueba) |
 | 24.3: mapa de botones y acciones | CONFIRMADA (cada botón llama a la acción de la tabla) |
 
-**Pasos manuales de Carlos (corregidos):** los de 24.8 y 24.9 no cambian (el script de borrado se usa igual). Nuevos: (1) usa la pantalla **solo** en `https://taqueiros-2-0.vercel.app/superadmin.html` y **cierra sesión** antes de usar esa pestaña para otra cosa (R5); (2) escanea el QR en vez de «Copiar clave», y si copias la contraseña temporal, copia luego cualquier otro texto para sacarla del portapapeles (R8); (3) en la pestaña Secretos, rechaza si Chrome ofrece guardar o sugerir una contraseña (R9).
+**Pasos manuales de Maiken (corregidos):** los de 24.8 y 24.9 no cambian (el script de borrado se usa igual). Nuevos: (1) usa la pantalla **solo** en `https://taqueiros-2-0.vercel.app/superadmin.html` y **cierra sesión** antes de usar esa pestaña para otra cosa (R5); (2) escanea el QR en vez de «Copiar clave», y si copias la contraseña temporal, copia luego cualquier otro texto para sacarla del portapapeles (R8); (3) en la pestaña Secretos, rechaza si Chrome ofrece guardar o sugerir una contraseña (R9).
 
 **Dominio de administración (recomendación).** *Cambio mínimo, cuando exista* (por ejemplo `admin.tu-dominio.com`): agregarlo en Vercel → Settings → Domains de este proyecto y poner **al principio** de `redirects` en `vercel.json`:
 
@@ -3928,7 +3928,7 @@ Revisión hecha como atacante, **sin llaves reales ni tocar la base real**: lect
 { "source": "/superadmin.html", "missing": [{ "type": "host", "value": "admin\\.tu-dominio\\.com" }], "destination": "https://admin.tu-dominio.com/superadmin.html", "permanent": false }
 ```
 
-Gracias a R1, cualquier variante (`/%73uperadmin.html`…) termina en `/superadmin.html`, así que esa regla las cubre todas. *Ventajas:* la sesión del superadmin queda en un **origen propio** que ninguna página pública ni panel comparte (cierra R5) y la pantalla deja de verse bajo los dominios de los restaurantes. *Riesgos:* un error en `value` (es una expresión regular) haría un bucle de redirecciones o dejaría a Carlos sin pantalla: probarlo en una vista previa de Vercel antes de `main`; la CSP no cambia (`connect-src 'self'` sigue siendo el mismo despliegue). *Cuándo:* antes de dar de alta al segundo restaurante real, junto con la decisión del dominio (sección 21).
+Gracias a R1, cualquier variante (`/%73uperadmin.html`…) termina en `/superadmin.html`, así que esa regla las cubre todas. *Ventajas:* la sesión del superadmin queda en un **origen propio** que ninguna página pública ni panel comparte (cierra R5) y la pantalla deja de verse bajo los dominios de los restaurantes. *Riesgos:* un error en `value` (es una expresión regular) haría un bucle de redirecciones o dejaría a Maiken sin pantalla: probarlo en una vista previa de Vercel antes de `main`; la CSP no cambia (`connect-src 'self'` sigue siendo el mismo despliegue). *Cuándo:* antes de dar de alta al segundo restaurante real, junto con la decisión del dominio (sección 21).
 
 Sources: [Vercel: vercel.json (headers, case sensitivity, trailingSlash, rewrites y filesystem, redirects antes que rewrites)](https://vercel.com/docs/project-configuration/vercel-json) · [Supabase: MFA TOTP (QR SVG en `<img>`, secret)](https://supabase.com/docs/guides/auth/auth-mfa/totp) · [Supabase: Signing out (alcance global por defecto; los access tokens siguen hasta `exp`)](https://supabase.com/docs/guides/auth/signout) · [Supabase JS signOut](https://supabase.com/docs/reference/javascript/auth-signout) · [Supabase: tope de 1000 filas por defecto](https://supabase.com/docs/reference/javascript/v0/delete) · [Por qué una consulta de Supabase devuelve solo 1000 filas](https://subtracker.io/build/postgrest-pagination-row-limit)
 
@@ -3941,7 +3941,7 @@ Sources: [Vercel: vercel.json (headers, case sensitivity, trailingSlash, rewrite
 | `mutaciones-pantalla.mjs` | 61 (55 + 6 equivalentes) | **70: 62 detectadas, 8 equivalentes, 0 sin detectar** | +7 de R1, R2 y R3, +2 de I (`innerHTML` con corchetes; alias de `insertAdjacentHTML`), 2 del borrado reescritas (cambió el texto). Primera pasada: **1 sin detectar** (el alias de `insertAdjacentHTML`): por eso se agregó la trampa. Equivalentes nuevas: descartar la respuesta vieja de R2 sola (el paso 3 vuelve a comprobar) y el `DELETE` de pedidos que excluye pagados (solo cubre un pago en ese mismo instante) |
 | unitarias 172, superadmin 84 (68 sin SQL 19), servidor 262, tema claro 43, e2e 193; contra el falso: compatibilidad 26, servidor 249, opciones 38, superadmin 50, superadmin-mfa 33, aislamiento 252 de 259 | — | **sin cambios** | (las 7 de Realtime fallan con el falso, por diseño; son las mismas 7) |
 
-**Sin SQL nuevo, sin cambios en `api/` ni en `vercel.json`, siguen 7 de 12 funciones.** Archivos de producción tocados: `superadmin-inicio.js`, `superadmin-alta.js` (ambos solo los sirve Vercel a quien abre la pantalla) y `supabase/borrar-restaurante-prueba.mjs` (solo corre en el computador de Carlos).
+**Sin SQL nuevo, sin cambios en `api/` ni en `vercel.json`, siguen 7 de 12 funciones.** Archivos de producción tocados: `superadmin-inicio.js`, `superadmin-alta.js` (ambos solo los sirve Vercel a quien abre la pantalla) y `supabase/borrar-restaurante-prueba.mjs` (solo corre en el computador de Maiken).
 
 
 ### 24.15 Pulido de la pantalla (después de la revisión adversaria): auditoría, «Sin», contraseña temporal, alta a medias, portapapeles y gestor de contraseñas
@@ -4003,7 +4003,7 @@ Línea base real anotada **antes de tocar nada** (árbol limpio en `1fd6c55`) y 
 
 ## 25. Plan Básico: pedir solo por WhatsApp (módulos `pasarela` y `comandas` apagados)
 
-**Decisión de Carlos (2026-12-02):** un restaurante Básico recibe el pedido **solo por WhatsApp**: el servidor no lo registra, no lo cobra y no lo sigue. Sin SQL nuevo, sin funciones nuevas de Vercel (siguen 7 de 12).
+**Decisión de Maiken (2026-12-02):** un restaurante Básico recibe el pedido **solo por WhatsApp**: el servidor no lo registra, no lo cobra y no lo sigue. Sin SQL nuevo, sin funciones nuevas de Vercel (siguen 7 de 12).
 
 ### 25.1 Qué cambió
 
@@ -4074,16 +4074,16 @@ Sin huecos ni regresiones para restaurantes con `comandas` encendida (RPC del pa
 ### 26.3 Pruebas
 `pruebas/multirestaurante/sql20.mjs` (39 pruebas, roles reales anon/authenticated/service_role) y `fake-supabase.mjs` ahora aplica el SQL 20 (`SQL20_NO=1` lo omite), de modo que servidor 263, panel 423, front 213, planes 11, rls 237, endurecer 426, sql16 48, sql19 44, superadmin 84, opciones 77 y hallazgos 32 corren **con el 20 puesto**, todo en cero fallas.
 
-### 26.4 Cómo se aplicó (hecho el 2026-12-05, de madrugada, con OK de Carlos)
+### 26.4 Cómo se aplicó (hecho el 2026-12-05, de madrugada, con OK de Maiken)
 1. `node supabase/exportar-respaldo.mjs` y copiar la carpeta fuera del repo. 2. Fuera del horario de servicio, pegar el archivo en el SQL Editor con «Run without RLS»: deben salir **11 filas en OK** (la última, informativa, dice cuántos restaurantes tienen `comandas` apagada). 3. Verificar que el panel de The Northe Burgers sigue viendo y actualizando pedidos. 4. Si algo falla: `supabase/20-revertir.sql`.
 
-**Resultado real (2026-12-05):** respaldo hecho antes (`respaldos/2026-12-05_01-05-23`, copiado fuera del repo). Ojo: el respaldo siempre da 1 aviso, `auditoria_superadmin` con 403, **a propósito** (esa tabla es solo de agregar y ni la llave de servicio la lee; el aviso del script es esperado). SQL 20 corrido en el SQL Editor: **11 filas en OK**; la informativa dio 1 restaurante con `comandas` apagada (`prueba-ensayo-basico`, el de prueba del plan Básico). Después: `/api/restaurante`, `/api/menu` y `/api/estado` responden 200 y The Northe Burgers sigue con `comandas: true`. **Paso 3 verificado (2026-12-05):** con la sesión de Carlos, el historial lee pedidos viejos y el pedido de prueba #049 (Big Norte «sin salsa rosa», pagado $26.000 con Wompi sandbox) entró al panel, pasó a «En preparación» y siguió ahí tras recargar: lectura y escritura funcionan con el SQL 20 puesto. Esto además cubre la prueba física de un pedido con Wompi sandbox con opciones; falta la impresión real en la térmica.
+**Resultado real (2026-12-05):** respaldo hecho antes (`respaldos/2026-12-05_01-05-23`, copiado fuera del repo). Ojo: el respaldo siempre da 1 aviso, `auditoria_superadmin` con 403, **a propósito** (esa tabla es solo de agregar y ni la llave de servicio la lee; el aviso del script es esperado). SQL 20 corrido en el SQL Editor: **11 filas en OK**; la informativa dio 1 restaurante con `comandas` apagada (`prueba-ensayo-basico`, el de prueba del plan Básico). Después: `/api/restaurante`, `/api/menu` y `/api/estado` responden 200 y The Northe Burgers sigue con `comandas: true`. **Paso 3 verificado (2026-12-05):** con la sesión de Maiken, el historial lee pedidos viejos y el pedido de prueba #049 (Big Norte «sin salsa rosa», pagado $26.000 con Wompi sandbox) entró al panel, pasó a «En preparación» y siguió ahí tras recargar: lectura y escritura funcionan con el SQL 20 puesto. Esto además cubre la prueba física de un pedido con Wompi sandbox con opciones; falta la impresión real en la térmica.
 
 ## 27. Pedidos de mostrador (SQL 21) — EN PRODUCCIÓN desde 2026-12-05 (SQL 21 aplicado, 14 OK; push c925657)
 
 El dueño o el cajero digita en el panel el pedido de un cliente que está en el local (o que llamó) y lo cobra en el momento: **efectivo, transferencia o datáfono**. No pasa por Wompi. Entra al tablero como cualquier otro pedido (columna «Nuevo», comanda para la cocina) pero marcado **MOSTRADOR** y «pagado en el local». Cierra además los hallazgos viejos **R5** (un usuario con sesión podía insertar pedidos directo en la base) y **R6** (podía cambiar cualquier columna de un pedido).
 
-### 27.1 Diseño (aprobado por Carlos el 2026-12-05)
+### 27.1 Diseño (aprobado por Maiken el 2026-12-05)
 * Quién puede: **solo dueño y cajero activos** del restaurante del host. La cocina, un miembro inactivo, alguien de otro restaurante y un superadmin que no sea miembro reciben 403.
 * Tipos: «para comer aquí» (`local`) y «para llevar» (`llevar`). El domicilio queda para otra etapa (necesita dirección y tarifa).
 * Nombre, celular y nota son opcionales (nombre por defecto «Mostrador»; el celular, si se da, es de 10 dígitos que empiezan por 3).
@@ -4114,7 +4114,7 @@ Confirmó bien cerrados: permisos, precios/total/estado/pago decididos por el se
 | B1 (Bajo) | `api/_mostrador.js` traía caracteres invisibles/bidi escritos tal cual (patrón «Trojan Source»). | Reescrito con `\uXXXX`; el escaneo queda limpio. |
 | B4 (Bajo) | Un 409 por precio podía repetirse en bucle con el menú en caché. | Se aplica el `precioNuevo` que dice el servidor. |
 | B5 (Bajo) | La reversa vuelve a abrir R6 para las columnas nuevas. | Avisado en el encabezado de `21-revertir.sql` (solo para emergencias). |
-| **M1** (Medio) | **Decisión de negocio, SIN resolver:** el cajero o la cocina pueden cancelar una venta de mostrador ya cobrada/entregada, y esa venta sale del total del día (fraude clásico del cajero). | **Pendiente de que Carlos decida**: p. ej. que solo el dueño cancele pedidos de mostrador, y/o guardar quién cancela y cuándo. |
+| **M1** (Medio) | **Decisión de negocio, SIN resolver:** el cajero o la cocina pueden cancelar una venta de mostrador ya cobrada/entregada, y esa venta sale del total del día (fraude clásico del cajero). | **Pendiente de que Maiken decida**: p. ej. que solo el dueño cancele pedidos de mostrador, y/o guardar quién cancela y cuándo. |
 | B2 (Bajo) | Con sesión se pueden falsear las marcas de impresión (`impreso_en`, `reimpresiones`) y `estado_cambiado_en`. | Pendiente (poca gravedad). |
 | B3 (Bajo) | `panel.html`/`historial.html` se pueden incrustar en otra página (sin `X-Frame-Options`/`frame-ancestors`); `vercel.json` solo protege `/superadmin.*`. Anterior al cambio. | Pendiente (conviene agregar las cabeceras en una revisión de `vercel.json`). |
 | B6 | El cron de alertas mandará WhatsApp «pedido sin atender» también por las ventas de mostrador que queden en «nuevo»; `resumen_jornada` suma Wompi y efectivo juntos. | Anotado: importa para el cierre de caja (separar por forma de pago). |
@@ -4126,7 +4126,7 @@ Contra la base real, `probar-servidor-multirestaurante.mjs` comparte `escenarios
 ### 27.6 Cómo aplicarlo (ORDEN OBLIGATORIO: primero el SQL, después el código)
 1. Respaldo: `node supabase/exportar-respaldo.mjs` (llave secreta por `Read-Host`) y copiar la carpeta fuera del repo.
 2. Fuera del horario de servicio, pegar `supabase/21-pedidos-mostrador.sql` en el SQL Editor con «Run without RLS»: deben salir **14 filas en OK**. Si algo falla se revierte todo solo. Deshacer: `supabase/21-revertir.sql`.
-3. Con Carlos, `git push origin main` desde la terminal; verificar que Vercel quede en Ready y `/api/menu`, `/api/estado`, `/api/restaurante` en 200 y `POST /api/superadmin` sin sesión 401.
+3. Con Maiken, `git push origin main` desde la terminal; verificar que Vercel quede en Ready y `/api/menu`, `/api/estado`, `/api/restaurante` en 200 y `POST /api/superadmin` sin sesión 401.
 4. Probar un pedido real de mostrador en el panel (efectivo) y ver que entra a «Nuevo» como MOSTRADOR.
 Si se sube el código antes que el SQL, solo falla el mostrador (500); lo demás sigue igual.
 
@@ -4134,11 +4134,11 @@ Si se sube el código antes que el SQL, solo falla el mostrador (500); lo demás
 
 
 ### 27.8 M1 resuelta: solo el dueño cancela o reabre una venta de mostrador cobrada (SQL 22) — EN PRODUCCIÓN desde 2026-12-05 (SQL 22 aplicado, 11 OK; push 5df98f9)
-**Decisión de Carlos (2026-12-05):** una venta de mostrador ya está cobrada en el local; si un cajero pudiera cancelarla, la plata del cierre de caja desaparecería sin rastro. Por eso **solo el dueño** la cancela o la reabre.
+**Decisión de Maiken (2026-12-05):** una venta de mostrador ya está cobrada en el local; si un cajero pudiera cancelarla, la plata del cierre de caja desaparecería sin rastro. Por eso **solo el dueño** la cancela o la reabre.
 
 * **Base de datos (`supabase/22-cancelar-mostrador-solo-dueno.sql`, reversa `22-revertir.sql`):** agrega una función y un trigger PROPIOS, `regla_cancelacion_pedido` / `pedidos_regla_cancelacion` (no toca `limitar_columnas_pedido` del SQL 21, así que volver a correr el 21 o su reversa NO deshace la regla). Con sesión, pasar una venta `origen = 'mostrador'` a «cancelado» o sacarla de «cancelado» exige `rol_en(restaurante) = 'dueno'` (42501 «Solo el dueno puede cancelar o reabrir una venta de mostrador ya cobrada»). Cajero, cocina, miembros inactivos, el dueño de otro restaurante y un superadmin que no sea dueño de ESE restaurante quedan fuera; el servidor (llave de servicio) sigue exento. Los pedidos de la web NO cambian: cajero, cocina, dueño y superadmin los cancelan y reabren como con el SQL 21.
 * **El nombre del trigger importa:** Postgres corre los triggers en orden alfabético y este debe ir DESPUÉS de `pedidos_limitar_rol` (SQL 10). La primera versión del 22 hacía todo dentro de `limitar_columnas_pedido` (que corre ANTES) y el rastro que llenaba hacía que `limitar_rol` rechazara a la cocina al cancelar un pedido web (hallazgo H1 de Opus, verificado). Ahora el SQL comprueba el orden él mismo (fila 5 de sus 11 comprobaciones) y `sql22.mjs` C1 incluye a la cocina.
-* **Rastro:** dos columnas nuevas `cancelado_por` (uuid) y `cancelado_en` (timestamptz). El trigger las llena SOLO cuando alguien con sesión cancela (cualquier pedido, no solo de mostrador). Nadie las escribe a mano: ni la lista permitida del 21 ni la propia función lo permiten (42501), ni en la misma sentencia que cancela. Si se reabre, el rastro de quién canceló se conserva; **solo vale mientras el pedido está en «cancelado»** (un reporte debe filtrar por `estado = 'cancelado'`) y la próxima cancelación lo sobrescribe. Con la llave de servicio no se inventa un usuario. No se guarda quién reabrió (cambio de alcance: si Carlos lo quiere, `reabierto_por` / `reabierto_en`). El uuid de quien canceló viaja en `select *` y Realtime a quienes ya leen pedidos del restaurante (no es secreto).
+* **Rastro:** dos columnas nuevas `cancelado_por` (uuid) y `cancelado_en` (timestamptz). El trigger las llena SOLO cuando alguien con sesión cancela (cualquier pedido, no solo de mostrador). Nadie las escribe a mano: ni la lista permitida del 21 ni la propia función lo permiten (42501), ni en la misma sentencia que cancela. Si se reabre, el rastro de quién canceló se conserva; **solo vale mientras el pedido está en «cancelado»** (un reporte debe filtrar por `estado = 'cancelado'`) y la próxima cancelación lo sobrescribe. Con la llave de servicio no se inventa un usuario. No se guarda quién reabrió (cambio de alcance: si Maiken lo quiere, `reabierto_por` / `reabierto_en`). El uuid de quien canceló viaja en `select *` y Realtime a quienes ya leen pedidos del restaurante (no es secreto).
 * **Panel (`panel.html`):** el botón ✕ y «↩ Reabrir» de una venta de mostrador solo aparecen si `PR.rol === "dueno"` (mientras el rol carga, se esconden: lado seguro); si alguien los forzara, la pantalla avisa «Solo el dueño puede cancelar o reabrir una venta de mostrador» sin tocar la base, y si la pantalla creyera que es dueño, la base rechaza y el aviso se elige por el texto del error. La pregunta al cancelar una venta de mostrador dice «venta de mostrador… ya se cobró en el local (efectivo|transferencia|datáfono): devuelve la plata al cliente».
 * **Revisión adversaria (Opus 5.5, esfuerzo alto, independiente): sin críticos ni altos.**
 
@@ -4154,6 +4154,6 @@ Si se sube el código antes que el SQL, solo falla el mostrador (500); lo demás
 | H8 | Medio | Pruebas débiles: C1 daba por bueno el cambio de la cocina; D9 con `>=`. | **Corregido:** C1 y C1b con la cocina; D9 con otra persona que cancela de nuevo. |
 
 * **Pruebas:** `sql22.mjs` (41), `panel.mjs` escenario 19 (13), `mutaciones-22.mjs` (25 mutaciones del SQL: 22 detectadas + 3 equivalentes con razón; la del orden de triggers se comprobó además a mano: C1 falla) y 8 mutaciones nuevas en `mutaciones-mostrador-ui.mjs` (escenario 19). El falso de Supabase aplica el SQL 22 después del 21 (`SQL22_NO=1` lo omite).
-* **Cómo aplicarlo (ORDEN OBLIGATORIO: primero el SQL, después el código):** respaldo (`node supabase/exportar-respaldo.mjs` y copiar la carpeta fuera del repo) → pegar `22-cancelar-mostrador-solo-dueno.sql` con «Run without RLS»: **11 filas en OK** → `git push origin main` con la confirmación de Carlos → probar con un cajero que no ve ✕ en una venta de mostrador y con el dueño que sí. Si se sube el panel antes que el SQL, solo se esconde el botón (la base aún deja cancelar).
-* **Estado real (2026-12-05):** respaldo `respaldos/2026-12-05_04-06-17` (copiado a `D:RESPALDOS-RIVO`; el aviso de `auditoria_superadmin` 403 es a propósito) → SQL 22 con 11 filas OK → push c925657..5df98f9 → Vercel verificado (superadmin 401/401/405; menu, estado, restaurante, panel e index 200; mostrador sin sesión y con token falso 401). Falta que Carlos pruebe en vivo con un cajero.
+* **Cómo aplicarlo (ORDEN OBLIGATORIO: primero el SQL, después el código):** respaldo (`node supabase/exportar-respaldo.mjs` y copiar la carpeta fuera del repo) → pegar `22-cancelar-mostrador-solo-dueno.sql` con «Run without RLS»: **11 filas en OK** → `git push origin main` con la confirmación de Maiken → probar con un cajero que no ve ✕ en una venta de mostrador y con el dueño que sí. Si se sube el panel antes que el SQL, solo se esconde el botón (la base aún deja cancelar).
+* **Estado real (2026-12-05):** respaldo `respaldos/2026-12-05_04-06-17` (copiado a `D:RESPALDOS-RIVO`; el aviso de `auditoria_superadmin` 403 es a propósito) → SQL 22 con 11 filas OK → push c925657..5df98f9 → Vercel verificado (superadmin 401/401/405; menu, estado, restaurante, panel e index 200; mostrador sin sesión y con token falso 401). Falta que Maiken pruebe en vivo con un cajero.
 * **Pendientes que deja:** mostrar quién canceló y cuándo en el historial y en el cierre de caja (los datos ya se guardan); SQL 23 para H2.
