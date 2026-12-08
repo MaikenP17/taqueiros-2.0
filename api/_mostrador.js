@@ -13,8 +13,8 @@ const { restauranteFresco, exigirServicio, exigirModulo } = require("./_restaura
    de Vercel. Sin sesion valida responde 401 y no toca nada: el pedido publico de siempre no cambia.
 
    QUIEN PUEDE: SOLO un DUENO o CAJERO ACTIVO del restaurante de ESTE host (tabla miembros, leida por el
-   servidor). La cocina, un miembro inactivo, alguien con sesion de otro restaurante y un superadmin que no
-   sea miembro reciben 403. Un superadmin NO puede registrar ventas en un restaurante ajeno ("entrar como"
+   servidor). La cocina, un miembro inactivo, alguien con sesion de otro restaurante y un administrador de la plataforma que no
+   sea miembro reciben 403. El administrador de la plataforma NO puede registrar ventas en un restaurante ajeno ("entrar como"
    es de solo lectura).
 
    QUE DECIDE EL SERVIDOR (nada de esto viene del navegador):

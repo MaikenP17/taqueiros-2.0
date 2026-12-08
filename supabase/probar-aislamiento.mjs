@@ -454,11 +454,16 @@ async function main() {
   // =================================================================
   grupo("Lo que SI puede hacer el dueno en lo suyo");
   {
+    // Desde el SQL 21 nadie con sesion inserta pedidos: los crea solo el servidor (web y mostrador).
     let r = await api("POST", "pedidos", { token: dA.token, cuerpo: nuevos.pedidos(A, "ok1") });
-    prueba("dueno A inserta un pedido en A y recibe el numero 3", tocoFilas(r) && filas(r)[0].numero === 3, detalle(r));
+    prueba("dueno A NO inserta pedidos por su cuenta (SQL 21)", rechazada(r), detalle(r));
+    r = await svc("POST", "pedidos", nuevos.pedidos(A, "ok1"));
+    prueba("el pedido que crea el servidor en A recibe el numero 3 (el intento rechazado no gasto numero)", tocoFilas(r) && filas(r)[0].numero === 3, detalle(r));
     const propio = filas(r)[0];
     r = await api("POST", "pedidos", { token: dA.token, cuerpo: { ...nuevos.pedidos(A, "ok2"), numero: 999 } });
-    prueba("dueno A no puede elegir su numero (se ignora y recibe el 4)", tocoFilas(r) && filas(r)[0].numero === 4, detalle(r));
+    prueba("dueno A tampoco inserta eligiendo el numero", rechazada(r), detalle(r));
+    r = await svc("POST", "pedidos", nuevos.pedidos(A, "ok2"));
+    prueba("el siguiente pedido del servidor en A recibe el 4", tocoFilas(r) && filas(r)[0].numero === 4, detalle(r));
     r = await api("PATCH", `pedidos?id=eq.${SA.pedidos[0].id}`, { token: dA.token, cuerpo: { estado: "en_preparacion" } });
     prueba("dueno A actualiza el estado de un pedido propio", tocoFilas(r), detalle(r));
     r = await api("POST", "categorias", { token: dA.token, cuerpo: nuevos.categorias(A, "ok") });
@@ -477,7 +482,7 @@ async function main() {
     prueba("dueno A NO crea tarifas de domicilio (SQL 13: las escribe el superadmin o el servidor; el dueno las lee)", rechazada(r), detalle(r));
     r = await api("GET", `tarifas_domicilio?restaurante_id=eq.${A}&select=hasta`, { token: dA.token });
     prueba("dueno A SI lee las tarifas de su restaurante", r.status === 200 && Array.isArray(r.cuerpo), detalle(r));
-    r = await api("POST", "pedidos", { token: dA.token, cuerpo: { ...nuevos.pedidos(A, "imp"), estado_pago: "pendiente", estado: "nuevo" } });
+    r = await svc("POST", "pedidos", { ...nuevos.pedidos(A, "imp"), estado_pago: "pendiente", estado: "nuevo" });
     const sinPagar = filas(r)[0];
     r = sinPagar ? await api("DELETE", `pedidos?id=eq.${sinPagar.id}`, { token: dA.token }) : { status: 0, cuerpo: [] };
     prueba("dueno A solo borra pedidos que nunca se cobraron", tocoFilas(r), detalle(r));
@@ -509,7 +514,7 @@ async function main() {
     r = await api("POST", "tarifas_domicilio", { token: cA.token, cuerpo: nuevos.tarifas_domicilio(A, "2") });
     prueba("cajero A NO crea tarifas", rechazada(r), detalle(r));
     r = await api("POST", "pedidos", { token: cA.token, cuerpo: nuevos.pedidos(A, "cj1") });
-    prueba("cajero A crea pedidos", tocoFilas(r), detalle(r));
+    prueba("cajero A NO inserta pedidos directo en la base (SQL 21: el mostrador pasa por el servidor)", rechazada(r), detalle(r));
     r = await api("POST", "pedidos", { token: cA.token, cuerpo: nuevos.pedidos(B, "cj2") });
     prueba("cajero A NO crea pedidos en B", rechazada(r), detalle(r));
     r = await api("PATCH", `pedidos?id=eq.${SA.pedidos[1].id}`, { token: cA.token, cuerpo: { estado: "listo" } });
