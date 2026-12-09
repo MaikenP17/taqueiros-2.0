@@ -4320,6 +4320,7 @@ El widget de Wompi se quedó en «Pago en verificación» aunque el pago ya esta
 Sin huecos de seguridad (la confirmación solo sale si el servidor dice pagado; el token ya se guardaba antes). Hallazgos aplicados: 1 (un pedido pagado y viejo reabría la confirmación en cada visita: ahora se marca y caduca), 2 (aviso tardío tapaba la confirmación), 3 (el regreso `?id=` no comparaba la referencia; ya existía antes), 4 (tras un rechazo la recarga decía «estamos confirmando»). Teórico y no resuelto: si Wompi cambia sus clases `.waybox-*` el widget no se cierra solo (la confirmación podría quedar detrás); se detectaría en la próxima prueba real.
 
 ### 30.5 Pendientes de esta prueba
-* Devolver los $2.000 desde el panel de Wompi (hecho por Maiken o con su sí explícito) y anotar el reembolso en Rivo si se desea.
-* Devolver el demo a `wompi_modo=test` y el precio del Agua a $3.000 (los cambió Maiken para la prueba).
+* ~~Devolver el demo a `wompi_modo=test`~~ HECHO el 2026-12-08 (verificado desde afuera: `modo=test`, `pub_test_`).
+* Los $2.000 NO se pudieron devolver desde el panel: el detalle de un pago por Nequi no trae botón de devolver (comisión $753 + IVA $143,07; al titular le quedaron $1.103,93). Queda con el titular de OBLOK o con soporte de Wompi. "Pagos a Terceros" no se usó (mueve plata y pide códigos del titular).
+* El precio del Agua vuelve a $3.000 (lo cambió Maiken para la prueba).
 * Repetir el pago real de punta a punta con la versión nueva (ver que el widget se cierre solo).
