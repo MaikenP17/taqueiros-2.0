@@ -459,12 +459,18 @@ async function escenario(nombre, fn) {
     }
     const v = JSON.parse(fs.readFileSync(path.join(RAIZ_PANTALLA, 'vercel.json'), 'utf8'));
     const fuentes = v.headers.map((b) => b.source).sort();
-    const esperadas = ['/superadmin.html', ...ARCHIVOS_PANTALLA.map((f) => '/' + f), '/superadmin.css'].sort();
-    comprobar(JSON.stringify(fuentes) === JSON.stringify(esperadas), 'vercel.json: las cabeceras son SOLO para los archivos de la pantalla (ninguna otra ruta, ni /api, ni comodines)', fuentes.join(' '));
+    // + las tres paginas de administracion, que desde docs 28.2 llevan solo las cabeceras antimarco (X-Frame-Options y frame-ancestors).
+    const esperadas = ['/superadmin.html', ...ARCHIVOS_PANTALLA.map((f) => '/' + f), '/superadmin.css', '/panel.html', '/historial.html', '/menu-admin.html'].sort();
+    comprobar(JSON.stringify(fuentes) === JSON.stringify(esperadas), 'vercel.json: las cabeceras son SOLO para los archivos de la pantalla y las tres paginas de administracion (ninguna otra ruta, ni /api, ni comodines)', fuentes.join(' '));
     const antes = JSON.parse(execGit(['show', '71be5af:vercel.json']));   // el vercel.json de antes de la pantalla
     comprobar(JSON.stringify(v.rewrites) === JSON.stringify(antes.rewrites) && JSON.stringify(v.redirects) === JSON.stringify(antes.redirects) && JSON.stringify(v.crons) === JSON.stringify(antes.crons) && JSON.stringify(v.functions) === JSON.stringify(antes.functions),
       'vercel.json: rewrites, redirects, crons y functions quedan EXACTAMENTE como estaban');
-    for (const pagina of ['/index.html', '/pedido.html', '/panel.html', '/menu-admin.html', '/historial.html', '/sw.js']) {
+    for (const pagina of ['/panel.html', '/menu-admin.html', '/historial.html']) {   // docs 28.2: solo antimarco, no la CSP completa ni no-store de la pantalla
+      const rr = await fetchOriginal(ORIGEN_SITIO + pagina);
+      comprobar(rr.headers.get('x-frame-options') === 'DENY' && rr.headers.get('content-security-policy') === "frame-ancestors 'none'" && rr.headers.get('cache-control') === null &&
+        rr.headers.get('referrer-policy') === null && rr.headers.get('cross-origin-opener-policy') === null, `${pagina}: recibe solo las cabeceras antimarco (no las de la pantalla de superadmin)`);
+    }
+    for (const pagina of ['/index.html', '/pedido.html', '/sw.js']) {
       const rr = await fetchOriginal(ORIGEN_SITIO + pagina);
       comprobar(!rr.headers.get('content-security-policy') && !rr.headers.get('x-frame-options') && rr.headers.get('cache-control') === null, `${pagina}: no recibe ninguna de las cabeceras de la pantalla`);
     }

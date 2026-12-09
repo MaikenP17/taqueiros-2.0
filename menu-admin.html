@@ -2,6 +2,10 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
+<!-- Antimarco (docs 27.4, B3): si esta pagina se abre dentro de un marco de otro sitio, se oculta y se detiene. Si la direccion no es la exacta (barra final, %xx), se va a la exacta para recibir las cabeceras. Las cabeceras de
+     vercel.json (X-Frame-Options, frame-ancestors) tambien lo impiden, pero Vercel no las pone si la direccion trae %xx
+     (docs 24.13, R1); esta guardia cubre ese caso. No navega a ningun lado: un marco con "sandbox" podria impedirlo. -->
+<script>try{if(window.top!==window.self){document.documentElement.style.display="none";window.stop();}else if(window.location.pathname!=="/menu-admin.html"){window.location.replace("/menu-admin.html"+window.location.search+window.location.hash);}}catch(e){document.documentElement.style.display="none";}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Administrar Menú</title>
 <meta name="robots" content="noindex, nofollow">
