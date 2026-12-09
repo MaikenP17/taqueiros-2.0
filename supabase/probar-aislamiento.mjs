@@ -482,10 +482,16 @@ async function main() {
     prueba("dueno A NO crea tarifas de domicilio (SQL 13: las escribe el superadmin o el servidor; el dueno las lee)", rechazada(r), detalle(r));
     r = await api("GET", `tarifas_domicilio?restaurante_id=eq.${A}&select=hasta`, { token: dA.token });
     prueba("dueno A SI lee las tarifas de su restaurante", r.status === 200 && Array.isArray(r.cuerpo), detalle(r));
+    // SQL 23: con sesion solo se borra un pedido cuyo pago fue rechazado, dio error o se anulo. Uno "pendiente" (pago en curso) NO:
+    // si se borrara, el webhook de Wompi no encontraria el pedido ya cobrado.
     r = await svc("POST", "pedidos", { ...nuevos.pedidos(A, "imp"), estado_pago: "pendiente", estado: "nuevo" });
-    const sinPagar = filas(r)[0];
-    r = sinPagar ? await api("DELETE", `pedidos?id=eq.${sinPagar.id}`, { token: dA.token }) : { status: 0, cuerpo: [] };
-    prueba("dueno A solo borra pedidos que nunca se cobraron", tocoFilas(r), detalle(r));
+    const enCurso = filas(r)[0];
+    r = enCurso ? await api("DELETE", `pedidos?id=eq.${enCurso.id}`, { token: dA.token }) : { status: 0, cuerpo: [] };
+    prueba("dueno A NO borra un pedido con el pago en curso (pendiente)", sinEfecto(r), detalle(r));
+    r = await svc("POST", "pedidos", { ...nuevos.pedidos(A, "imp2"), estado_pago: "rechazado", estado: "pendiente_pago" });
+    const rechazado = filas(r)[0];
+    r = rechazado ? await api("DELETE", `pedidos?id=eq.${rechazado.id}`, { token: dA.token }) : { status: 0, cuerpo: [] };
+    prueba("dueno A solo borra pedidos que nunca se cobraron (pago rechazado, con error o anulado)", tocoFilas(r), detalle(r));
     // el dueno A nunca borra el pagado que acaba de crear
     r = await api("DELETE", `pedidos?id=eq.${propio.id}`, { token: dA.token });
     prueba("... pero no uno ya cobrado", sinEfecto(r), detalle(r));
