@@ -2818,6 +2818,12 @@ async function iniciarPagoWompi(){
         }
         return;
       }
+      // 429: lo corta el firewall de Vercel antes de llegar al servidor (20 por minuto por conexion); no se creo ningun pedido
+      if(resp.status === 429){
+        closePaymentForm();
+        alert("Hay demasiados intentos seguidos desde tu conexión. Espera un minuto y vuelve a intentarlo.");
+        return;
+      }
       throw new Error(detalle.error || "No se pudo registrar el pedido");
     }
     const datos = await resp.json();

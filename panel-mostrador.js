@@ -101,6 +101,8 @@
       return c.error || "No se pudo registrar el pedido.";
     }
     if (status === 400) return c.error || "Revisa los datos del pedido.";
+    // 429: lo corta el firewall de Vercel antes de llegar al servidor (20 por minuto por conexion); no se registro nada, reintentar es seguro
+    if (status === 429) return "Demasiados intentos seguidos desde esta conexión. Espera un minuto y toca Registrar otra vez (no se duplica).";
     return "No se pudo registrar el pedido. Intenta de nuevo.";
   };
 

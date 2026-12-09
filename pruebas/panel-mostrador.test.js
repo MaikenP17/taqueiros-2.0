@@ -83,6 +83,7 @@ test("mensajeDeError: un mensaje claro para cada caso del servidor", () => {
   assert.match(PM.mensajeDeError(403, { motivo: "servicio_suspendido" }), /suspendido/);
   assert.match(PM.mensajeDeError(403, { motivo: "modulo_no_contratado" }), /panel de comandas/);
   assert.match(PM.mensajeDeError(403, {}), /dueño o el cajero/);
+  assert.match(PM.mensajeDeError(429, null), /Espera un minuto.*no se duplica/);
   assert.match(PM.mensajeDeError(409, { totalReal: 25000, error: "El total cambió" }), /El total cambió: ahora son \$25[.,\s ]?000/);
   assert.match(PM.mensajeDeError(409, { agotados: [{ nombre: "Big Norte" }, { id: "x" }] }), /Se agotó: Big Norte, x/);
   assert.match(PM.mensajeDeError(409, { preciosCambiados: [{ nombre: "Papas" }] }), /Cambió el precio de: Papas/);

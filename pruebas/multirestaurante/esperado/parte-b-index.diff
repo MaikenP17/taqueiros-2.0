@@ -503,7 +503,7 @@
 +      }
 +
        // El servidor rechaza los pedidos fuera de horario
-@@ -2495,2 +2806,16 @@ async function iniciarPagoWompi(){
+@@ -2495,2 +2806,22 @@ async function iniciarPagoWompi(){
        }
 +      /* Opciones que ya no valen (una opcion apagada o borrada: 400) o que no se pudieron confirmar (503). Los dos
 +         traen las listas vacias de 'agotados' (solo las respuestas de la validacion de items las traen). El servidor
@@ -519,8 +519,14 @@
 +        }
 +        return;
 +      }
++      // 429: lo corta el firewall de Vercel antes de llegar al servidor (20 por minuto por conexion); no se creo ningun pedido
++      if(resp.status === 429){
++        closePaymentForm();
++        alert("Hay demasiados intentos seguidos desde tu conexión. Espera un minuto y vuelve a intentarlo.");
++        return;
++      }
        throw new Error(detalle.error || "No se pudo registrar el pedido");
-@@ -2500,2 +2825,22 @@ async function iniciarPagoWompi(){
+@@ -2500,2 +2831,22 @@ async function iniciarPagoWompi(){
  
 +    /* C2 (H5): el servidor manda. Si el total que devolvio no es el que el carrito mostraba (un extra cambio de precio
 +       en los ultimos segundos), NO se abre Wompi en silencio: se le dice al cliente el monto real y elige entre pagarlo
@@ -543,7 +549,7 @@
 +    }
 +
      // Resumen local, solo para poder mostrar la confirmacion si el
-@@ -2513,7 +2858,15 @@ async function iniciarPagoWompi(){
+@@ -2513,7 +2864,15 @@ async function iniciarPagoWompi(){
        fueraDeCobertura: datos.fueraDeCobertura,
 -      items: Object.keys(cart).map(id => {
 -        const p = findProduct(id);
@@ -562,7 +568,7 @@
 +    // Cuando el cliente acepto pagar un total distinto al que veia, la diferencia queda a la vista en la confirmacion
 +    if(ajuste) pedido.ajuste = ajuste;
      RP.guardar(PENDING_ORDER_KEY, pedido);
-@@ -2531,2 +2884,35 @@ async function iniciarPagoWompi(){
+@@ -2531,2 +2890,35 @@ async function iniciarPagoWompi(){
  
 +/* Aviso de precio cambiado: dos botones. Devuelve "pagar" o "revisar". Escape cuenta como "revisar"; tocar fuera
 +   no hace nada (hay que elegir). */
@@ -598,7 +604,7 @@
 +}
 +
  function abrirWidgetWompi(pedido, firma){
-@@ -2579,5 +2965,12 @@ function mostrarConfirmacion(pedido){
+@@ -2579,5 +2971,12 @@ function mostrarConfirmacion(pedido){
    document.getElementById("confirmRef").textContent = "Referencia: " + pedido.referencia;
 -  document.getElementById("confirmSummary").innerHTML = pedido.items.map(it =>
 -    `<div class="line"><span>${esc(it.cantidad)}x ${esc(it.nombre)}</span><span>${formatCOP(it.precio*it.cantidad)}</span></div>`
@@ -614,13 +620,13 @@
 +      '<div class="line"><span>Ajuste de precios</span><span>' + (pedido.ajuste < 0 ? "-" : "") + formatCOP(Math.abs(Number(pedido.ajuste))) + '</span></div>';
 +  }
    document.getElementById("confirmTotal").textContent = formatCOP(pedido.total);
-@@ -2656,3 +3049,4 @@ function enviarPedidoPagadoPorWhatsApp(pedido){
+@@ -2656,3 +3055,4 @@ function enviarPedidoPagadoPorWhatsApp(pedido){
    const tipoTexto = { domicilio:"Domicilio", llevar:"Para llevar", local:"En el local" }[c.tipoPedido] || c.tipoPedido;
 -  const lineas = pedido.items.map(it => `✅ ${it.cantidad}x ${it.nombre} — ${formatCOP(it.precio*it.cantidad)}`);
 +  const lineas = pedido.items.map(it => `✅ ${it.cantidad}x ${it.nombre}${OT.parentesis(it.opciones)} — ${formatCOP(it.precio*it.cantidad)}`);
 +  if(Number(pedido.ajuste)) lineas.push(`✅ Ajuste de precios — ${pedido.ajuste < 0 ? "-" : ""}${formatCOP(Math.abs(Number(pedido.ajuste)))}`);
  
-@@ -3131,4 +3525,9 @@ function renderStatusBanner(){
+@@ -3131,4 +3531,9 @@ function renderStatusBanner(){
      const cierra = hoy && hoy.cierra ? formatHour(String(hoy.cierra)) : "";
 -    pintarBanner(banner, "open", RP.t("banner_abierto_icono"), RP.t("banner_abierto_titulo"),
 -      RP.t("banner_abierto_texto", { cierre: cierra ? " — hoy hasta las " + cierra : "" }));
