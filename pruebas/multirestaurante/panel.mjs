@@ -1307,6 +1307,7 @@ async function escenario(nombre, fn) {
   const SNAP = `(function(){
     // (la opcion nueva 'Datos de mi restaurante' del menu lateral, que el dueno ve, no existia en la version anterior: no se compara)
     // (idem la opcion nueva 'Pedido en mostrador' (#menuMostrador, docs 27): cambio a proposito, solo se excusa ese boton)
+    // (idem el cuadro nuevo 'Cierre de caja' del historial (.cierre, docs 28): el dueno lo ve y la version anterior no lo tenia; se excusa SOLO ese cuadro y lo prueba el escenario 20)
     // las animaciones (el pulso de los pedidos nuevos) cambian el valor calculado con el tiempo: se congelan para comparar lo que la pagina DECLARA
     if (!document.getElementById('snap-quieto')) { var st = document.createElement('style'); st.id = 'snap-quieto'; st.textContent = '*,*::before,*::after{animation:none !important;transition:none !important}'; document.head.appendChild(st); }
     var out = [];
@@ -1315,7 +1316,7 @@ async function escenario(nombre, fn) {
       var e = els[i];
       /* CAMBIO A PROPOSITO (parte B de las opciones): un boton nuevo "Opciones: quitar y extras" en la edicion rapida de cada producto (oculto hasta abrir el editor). Se excusa SOLO ese boton. */
       if (e.matches('.btn-mas[data-opciones]')) continue;
-      if (e.closest('#rp-estado') || e.closest('#datosBtn') || e.closest('#menuMostrador') || e.closest('#ayudaMedianoche') || e.closest('label.medianoche') || e.closest('#avisoVigencia') || e.hasAttribute('data-pr-rol') || e.tagName === 'SCRIPT' || e.tagName === 'STYLE' || e.tagName === 'IFRAME') continue;
+      if (e.closest('#rp-estado') || e.closest('#datosBtn') || e.closest('#menuMostrador') || e.closest('.cierre') || e.closest('#ayudaMedianoche') || e.closest('label.medianoche') || e.closest('#avisoVigencia') || e.hasAttribute('data-pr-rol') || e.tagName === 'SCRIPT' || e.tagName === 'STYLE' || e.tagName === 'IFRAME') continue;
       var cs = getComputedStyle(e);
       var propios = Array.prototype.filter.call(e.childNodes, function(n){return n.nodeType === 3;}).map(function(n){return n.nodeValue.replace(/\\s+/g,' ').trim();}).filter(Boolean).join('|');
       var attrs = [];
@@ -2337,6 +2338,45 @@ async function escenario(nombre, fn) {
     comprobar(true, '19l. El dueno la reabre');
     const [cj, du, cj2] = [cajero, dueno, cajero2].map((p) => p.errores.filter((e) => !/Failed to load resource|favicon|42501|403/.test(e)));
     comprobar(cj.length + du.length + cj2.length === 0, '19m. Sin errores de JavaScript', JSON.stringify([cj, du, cj2]));
+  });
+
+  // ---------------------------------------------------------------------------------------------------------
+  await escenario('20. Cierre de caja en el historial (SQL 24, docs 28): el dueno ve lo cobrado por efectivo, transferencia, datafono y Wompi, y las canceladas; el cajero no ve nada, ni un error', async () => {
+    const LEER = `(function(){var c=document.querySelector('#resumen .cierre');if(!c)return null;var f={};
+      c.querySelectorAll('.fila-caja').forEach(function(r){var q=r.querySelector('.quien').firstChild.textContent.trim();f[q]=Number(r.querySelector('.monto').textContent.replace(/[^0-9]/g,''));});
+      return JSON.stringify({filas:f,texto:c.textContent,cancelados:c.querySelectorAll('.cancelados .item').length,html:c.innerHTML});})()`;
+    const abrirCierre = async (nombre, u) => {
+      const pg = await abrir(nombre, URL_N('alfa.localhost') + '/historial.html'); await iniciarSesion(pg, u); await appAbierta(pg);
+      await pg.esperar(`function(){return !!document.querySelector('#resumen .cierre, #resumen .vacio, #resumen .cifra-principal');}`, 12000, 'resumen y cierre');
+      await sleep(400);
+      return pg;
+    };
+    const dueno0 = await abrirCierre('20-dueno-antes', uA);
+    const antes = JSON.parse(await dueno0.eval(LEER));
+    comprobar(antes && antes.filas['Total cobrado'] !== undefined && ['Efectivo', 'Transferencia', 'Datáfono', 'Wompi (pedidos por la web)'].every((k) => antes.filas[k] !== undefined),
+      '20a. El dueno ve el cuadro "Cierre de caja" con las cuatro formas de cobro y el total', JSON.stringify(antes && antes.filas));
+
+    const mos = (ref, forma, total, extra = {}) => pedido(A, ref + '-' + sfx, '', total, Object.assign({ origen: 'mostrador', pago_local: forma, creado_por: uA.id, tipo_pedido: 'local', cliente_nombre: 'Mostrador', estado: 'entregado' }, extra));
+    await mos('C20-ef', 'efectivo', 11111); await mos('C20-tr', 'transferencia', 22222); await mos('C20-da', 'datafono', 33333);
+    await pedido(A, 'C20-wo-' + sfx, '3001110020', 44444, { estado: 'entregado' });
+    await mos('C20-xe', 'efectivo', 55555, { estado: 'cancelado' });
+
+    const dueno = await abrirCierre('20-dueno', uA);
+    const ahora = JSON.parse(await dueno.eval(LEER));
+    const d = (k) => ahora.filas[k] - antes.filas[k];
+    comprobar(d('Efectivo') === 11111 && d('Transferencia') === 22222 && d('Datáfono') === 33333 && d('Wompi (pedidos por la web)') === 44444,
+      '20b. Cada venta nueva suma en SU forma de cobro (efectivo +11.111, transferencia +22.222, datafono +33.333, Wompi +44.444)', JSON.stringify([antes.filas, ahora.filas]));
+    comprobar(d('Total cobrado') === 111110, '20c. El total cobrado sube la suma exacta (+111.110) y NO cuenta la venta cancelada de 55.555', String(d('Total cobrado')));
+    comprobar(ahora.cancelados === antes.cancelados + 1 && /estaba cobrada en el local: devuelve la plata/.test(ahora.texto) && /la canceló el sistema/.test(ahora.texto),
+      '20d. La venta cancelada sale en la lista, dice que se devuelve la plata (cobrada en el local) y que la cancelo el sistema', JSON.stringify([antes.cancelados, ahora.cancelados]));
+    comprobar(!/<img|<script|onerror/i.test(ahora.html), '20e. El cuadro se pinta como texto (sin etiquetas raras en el HTML)');
+
+    const cajero = await abrirCierre('20-cajero', uAB);
+    const visto = await cajero.eval(LEER);
+    const textoResumen = await cajero.eval(`document.getElementById('resumen').textContent`);
+    comprobar(visto === null && !/cierre de caja/i.test(textoResumen),
+      '20f. El cajero NO ve el cierre de caja ni ningun aviso de error; el resumen de siempre sigue', String(visto) + ' | ' + textoResumen.slice(0, 120));
+    comprobar(dueno0.errores.length === 0 && dueno.errores.length === 0 && cajero.errores.length === 0, '20g. Sin errores de JavaScript', [...dueno0.errores, ...dueno.errores, ...cajero.errores].join(' | '));
   });
 
   // ---------------------------------------------------------------------------------------------------------

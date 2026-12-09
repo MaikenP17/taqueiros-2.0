@@ -2,6 +2,10 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
+<!-- Antimarco (docs 27.4, B3): si esta pagina se abre dentro de un marco de otro sitio, se oculta y se detiene. Si la direccion no es la exacta (barra final, %xx), se va a la exacta para recibir las cabeceras. Las cabeceras de
+     vercel.json (X-Frame-Options, frame-ancestors) tambien lo impiden, pero Vercel no las pone si la direccion trae %xx
+     (docs 24.13, R1); esta guardia cubre ese caso. No navega a ningun lado: un marco con "sandbox" podria impedirlo. -->
+<script>try{if(window.top!==window.self){document.documentElement.style.display="none";window.stop();}else if(window.location.pathname!=="/historial.html"){window.location.replace("/historial.html"+window.location.search+window.location.hash);}}catch(e){document.documentElement.style.display="none";}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Historial y Resumen</title>
 <meta name="robots" content="noindex, nofollow">
@@ -149,6 +153,25 @@
     font-size:.62rem; color:var(--texto-secundario);
     margin-top:.35rem; line-height:1.35; font-variant-numeric:tabular-nums;
   }
+
+  /* Cierre de caja (docs 28): lo cobrado separado por forma de pago, para cuadrar la caja. Solo lo ve el dueño. */
+  .cierre{background:var(--carbon-2); border:1px solid var(--borde); border-radius:14px; padding:1rem; margin-bottom:1rem;}
+  .cierre h2{font-size:.8rem; color:var(--texto-secundario); margin-bottom:.2rem; letter-spacing:.05em;}
+  .cierre .sub{font-size:.7rem; color:var(--texto-secundario); line-height:1.45; margin-bottom:.8rem;}
+  .cierre .fila-caja{display:flex; align-items:baseline; justify-content:space-between; gap:.6rem; padding:.55rem 0; border-top:1px solid var(--borde);}
+  .cierre .fila-caja:first-of-type{border-top:0;}
+  .cierre .fila-caja .quien{font-weight:800; font-size:.9rem; color:var(--texto-claro);}
+  .cierre .fila-caja .quien small{display:block; font-weight:600; font-size:.66rem; color:var(--texto-secundario); margin-top:.1rem;}
+  .cierre .fila-caja .monto{font-family:var(--fuente-titulos); font-size:1.15rem; color:var(--crema-suave); font-variant-numeric:tabular-nums; white-space:nowrap;}
+  .cierre .fila-caja.total{border-top:2px solid var(--borde); margin-top:.2rem;}
+  .cierre .fila-caja.total .monto{font-size:1.4rem; color:var(--verde-brillo);}
+  .cierre .fila-caja.alerta .monto, .cierre .fila-caja.alerta .quien{color:var(--mostaza);}
+  .cierre .cancelados{margin-top:1rem; padding-top:.8rem; border-top:2px solid var(--borde);}
+  .cierre .cancelados h3{font-size:.78rem; color:var(--mostaza); margin-bottom:.3rem;}
+  .cierre .cancelados .item{font-size:.78rem; line-height:1.45; padding:.5rem 0; border-top:1px solid var(--borde); color:var(--texto-claro);}
+  .cierre .cancelados .item:first-of-type{border-top:0;}
+  .cierre .cancelados .item .detalle{display:block; font-size:.68rem; color:var(--texto-secundario);}
+  .cierre .error-caja{font-size:.8rem; color:var(--texto-secundario);}
 
   /* Horas: la única gráfica, porque una lista de números no deja ver
      la forma de la noche de un vistazo */
@@ -345,6 +368,8 @@ const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, 
    PRIMERA membresia del usuario, y un usuario de dos restaurantes veria el historial equivocado.
    Se fija una sola vez, en alListo(), antes de pedir ningun dato. */
 let RID = null;
+let ROL = null;               // rol del usuario en este restaurante (para decidir si se muestra el aviso de error del cierre de caja)
+let SECUENCIA_RESUMEN = 0;    // descarta respuestas viejas si se cambia de jornada rapido (el cierre es plata)
 
 const cop = (n) => "$" + Number(n || 0).toLocaleString("es-CO");
 function escapar(t){ const d=document.createElement("div"); d.textContent = t==null?"":String(t); return d.innerHTML; }
@@ -408,6 +433,7 @@ async function entrar(){
     }
     return;
   }
+  ROL = acceso.rol;
   PR.mostrarRol(acceso.rol);
 
   loginScreen.classList.add("hidden");
@@ -462,15 +488,23 @@ async function cargarJornadas(){
 
 async function cargarResumen(fecha){
   const caja = document.getElementById("resumen");
+  const miSecuencia = ++SECUENCIA_RESUMEN;
   caja.innerHTML = '<div class="cargando">Calculando…</div>';
 
-  const { data, error } = await db.rpc("resumen_jornada", { fecha, p_restaurante: RID });
+  /* El cierre de caja se pide aparte y a la vez: si falla o no eres el dueño, el resumen de siempre sale igual. */
+  const [resumen, cierre] = await Promise.all([
+    db.rpc("resumen_jornada", { fecha, p_restaurante: RID }),
+    db.rpc("cierre_caja", { fecha, p_restaurante: RID })
+  ]);
+  if(miSecuencia !== SECUENCIA_RESUMEN) return;     // llego tarde: ya se pidio otra jornada
+  const { data, error } = resumen;
+  const cajaHtml = pintarCierre(cierre.data, cierre.error);
   if(error){ caja.innerHTML = '<div class="vacio">No se pudo calcular el resumen.</div>'; console.error(error); return; }
 
   const r = data;
   if(!r || !r.num_pedidos){
     caja.innerHTML = '<div class="vacio">Ese día no hubo pedidos pagados.' +
-      (r && r.cancelados ? '<br>Hubo ' + r.cancelados + ' cancelado(s).' : '') + '</div>';
+      (r && r.cancelados ? '<br>Hubo ' + r.cancelados + ' cancelado(s).' : '') + '</div>' + cajaHtml;
     return;
   }
 
@@ -501,7 +535,113 @@ async function cargarResumen(fecha){
       '</div>' +
     '</div>' +
 
+    cajaHtml +
+
     pintarHoras(horas, horaPico, r.num_pedidos);
+}
+
+/* -------------------------------------------------------------
+   CIERRE DE CAJA (docs 28, SQL 24: public.cierre_caja)
+
+   Lo cobrado de la jornada separado por como se cobro, para cuadrar
+   la caja: efectivo (lo que debe haber en el cajon), transferencia y
+   datafono (ventas de mostrador) y Wompi (pedidos de la web).
+   Las ventas CANCELADAS no suman: se listan aparte para que se vea
+   si una venta ya cobrada se cancelo y quien lo hizo.
+
+   Solo el dueño recibe datos: para cualquier otro rol la base
+   responde null y esta seccion simplemente no aparece.
+   Todo lo que viene de la base se pinta como TEXTO (escapar).
+------------------------------------------------------------- */
+const FORMAS_CAJA = [
+  { clave:"efectivo",      etiqueta:"Efectivo",                 nota:"lo que debe haber en el cajón" },
+  { clave:"transferencia", etiqueta:"Transferencia",            nota:"míralo en la app del banco" },
+  { clave:"datafono",      etiqueta:"Datáfono",                 nota:"compáralo con el cierre del datáfono" },
+  { clave:"wompi",         etiqueta:"Wompi (pedidos por la web)", nota:"entra directo a tu cuenta de Wompi" }
+];
+const NOMBRE_FORMA = { efectivo:"efectivo", transferencia:"transferencia", datafono:"datáfono", wompi:"Wompi", wompi_prueba:"Wompi de prueba", sin_dato:"sin forma de pago" };
+
+/* Un numero que viene de la base se pinta SIEMPRE como numero (nunca como texto suelto). */
+const num = (n) => String(Number(n) || 0);
+
+/* Que pasa con la plata de una venta cancelada que ya estaba cobrada. */
+function queHacerConLaPlata(x){
+  if(!x.cobrado) return "no se había cobrado";
+  if(x.forma === "wompi" || x.forma === "wompi_prueba"){
+    return x.reembolsado ? "estaba cobrada y ya se reembolsó en Wompi" : "estaba cobrada: falta reembolsarla en Wompi";
+  }
+  return "estaba cobrada en el local: devuelve la plata";
+}
+function quienCancelo(x){
+  return x.cancelo_yo ? "la cancelaste tú" : (x.cancelo_alguien ? "la canceló otra persona del equipo" : "la canceló el sistema (sin registro de quién)");
+}
+
+function pintarCierre(c, err){
+  if(err){
+    console.error(err);
+    /* Solo el dueño (y el superadmin) esperan este cuadro: a un cajero o a la cocina no se les muestra ningun error. */
+    if(ROL !== "dueno" && ROL !== "superadmin") return "";
+    return '<div class="cierre"><h2>Cierre de caja</h2><div class="error-caja">No se pudo calcular el cierre de caja.</div></div>';
+  }
+  if(!c) return "";
+
+  const filas = FORMAS_CAJA.map(f => {
+    const x = (c.por_forma || {})[f.clave] || { pedidos:0, total:0 };
+    return '<div class="fila-caja"><div class="quien">' + escapar(f.etiqueta) +
+      '<small>' + num(x.pedidos) + (Number(x.pedidos) === 1 ? ' venta' : ' ventas') + ' · ' + escapar(f.nota) + '</small></div>' +
+      '<div class="monto">' + cop(x.total) + '</div></div>';
+  }).join("");
+
+  const wp = (c.por_forma || {}).wompi_prueba || { pedidos:0, total:0 };
+  const filaPrueba = Number(wp.pedidos)
+    ? '<div class="fila-caja alerta"><div class="quien">Wompi de PRUEBA<small>' + num(wp.pedidos) + (Number(wp.pedidos) === 1 ? ' venta' : ' ventas') +
+      ' hechas en modo de prueba: no es plata real, pero suman en el total</small></div><div class="monto">' + cop(wp.total) + '</div></div>'
+    : "";
+
+  const sd = (c.por_forma || {}).sin_dato || { pedidos:0, total:0 };
+  const filaSinDato = Number(sd.pedidos)
+    ? '<div class="fila-caja alerta"><div class="quien">Sin forma de pago<small>' + num(sd.pedidos) + (Number(sd.pedidos) === 1 ? ' venta' : ' ventas') +
+      ' de mostrador sin anotar cómo se cobró: revísalas</small></div><div class="monto">' + cop(sd.total) + '</div></div>'
+    : "";
+
+  const dentro = (iso) => iso && new Date(iso) >= new Date(c.inicio) && new Date(iso) < new Date(c.fin);
+  const cuando = (iso) => !iso ? "" : (dentro(iso) ? " a las " + hora(iso) : " el " + fechaHora(iso));
+
+  const lista = c.cancelados_lista || [];
+  let cancelados = "";
+  if(Number(c.cancelados)){
+    const items = lista.map(x =>
+      '<div class="item"><strong>#' + escapar(String(x.numero == null ? "—" : x.numero).padStart(3, "0")) + '</strong> · ' +
+        escapar(NOMBRE_FORMA[x.forma] || x.forma) + ' · ' + cop(x.total) + ' · ' + escapar(queHacerConLaPlata(x)) +
+        '<span class="detalle">' + escapar(quienCancelo(x) + cuando(x.cancelado_en)) + '</span></div>'
+    ).join("");
+    const sinReembolso = c.cancelados_wompi_sin_reembolso || { pedidos:0, total:0 };
+    cancelados = '<div class="cancelados"><h3>Ventas canceladas: ' + num(c.cancelados) +
+      (Number(c.cancelados_cobrados_total) ? ' · ' + cop(c.cancelados_cobrados_total) + ' estaban cobradas' : '') + '</h3>' +
+      '<div class="sub">No suman en el cierre. Las cobradas en el local: devuelve la plata. Las de Wompi: se reembolsan desde el panel.' +
+      (Number(sinReembolso.pedidos) ? ' <strong>Faltan por reembolsar en Wompi: ' + num(sinReembolso.pedidos) + ' (' + cop(sinReembolso.total) + ').</strong>' : '') +
+      (Number(c.cancelados) > lista.length ? ' (Se muestran las últimas ' + lista.length + '.)' : '') + '</div>' + items + '</div>';
+  }
+
+  /* Ventas cobradas en OTRO dia que se cancelaron hoy: ya estaban en el cierre de su dia, pero si se devuelve la plata hoy, el cajon de hoy queda corto. */
+  const otras = c.otros_dias_lista || [];
+  let deOtrosDias = "";
+  if(Number(c.otros_dias_cancelados)){
+    const items = otras.map(x =>
+      '<div class="item"><strong>#' + escapar(String(x.numero == null ? "—" : x.numero).padStart(3, "0")) + '</strong> · ' +
+        escapar(NOMBRE_FORMA[x.forma] || x.forma) + ' · ' + cop(x.total) + ' · vendida el ' + escapar(fechaHora(x.creado_en)) +
+        '<span class="detalle">' + escapar(quienCancelo(x) + cuando(x.cancelado_en)) + '</span></div>'
+    ).join("");
+    deOtrosDias = '<div class="cancelados"><h3>Ventas de días anteriores canceladas hoy: ' + num(c.otros_dias_cancelados) + ' · ' + cop(c.otros_dias_total) + '</h3>' +
+      '<div class="sub">Ya estaban en el cierre de su día y ahí siguen sumando. Si devolviste esa plata hoy, el cajón de hoy queda corto por este valor.</div>' + items + '</div>';
+  }
+
+  return '<div class="cierre"><h2>Cierre de caja · ' + escapar(fechaLarga(c.jornada)) + '</h2>' +
+    '<div class="sub">Solo lo vendido: pago aprobado y no cancelado. Los pedidos que nunca se pagaron no aparecen.</div>' +
+    filas + filaPrueba + filaSinDato +
+    '<div class="fila-caja total"><div class="quien">Total cobrado<small>' + num(c.num_ventas) + (Number(c.num_ventas) === 1 ? ' venta' : ' ventas') + '</small></div>' +
+    '<div class="monto">' + cop(c.total_cobrado) + '</div></div>' +
+    cancelados + deOtrosDias + '</div>';
 }
 
 /* -------------------------------------------------------------

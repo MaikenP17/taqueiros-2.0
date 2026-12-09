@@ -105,6 +105,20 @@ export async function levantar({ puerto = 54329, migrar = true, validarConfig = 
       const malas22 = r22[r22.length - 1].rows.filter((x) => x.estado !== "OK");
       if (malas22.length) throw new Error("SQL 22 con comprobaciones en FALLA: " + malas22.map((x) => x.verificacion).join(" | "));
     }
+    // SQL 23 (cerrar los huecos H2 y H3 del superadmin sin MFA: nadie con sesion borra un cobrado ni escribe en miembros). SQL23_NO=1 lo omite. Necesita el 22.
+    const f23 = process.env.SQL23_ARCHIVO || path.join(REPO, 'supabase', '23-cerrar-huecos-superadmin.sql');
+    if (!process.env.SQL23_NO && !process.env.SQL22_NO && !process.env.SQL21_NO && !process.env.SQL20_NO && !process.env.SQL13_NO && !process.env.SQL12_NO && fs.existsSync(f23)) {
+      const r23 = await db.exec(fs.readFileSync(f23, 'utf8'));
+      const malas23 = r23[r23.length - 1].rows.filter((x) => x.estado !== 'OK');
+      if (malas23.length) throw new Error('SQL 23 con comprobaciones en FALLA: ' + malas23.map((x) => x.verificacion).join(' | '));
+    }
+    // SQL 24 (cierre de caja: funcion cierre_caja). SQL24_NO=1 lo omite. Necesita el 22.
+    const f24 = process.env.SQL24_ARCHIVO || path.join(REPO, 'supabase', '24-cierre-de-caja.sql');
+    if (!process.env.SQL24_NO && !process.env.SQL22_NO && !process.env.SQL21_NO && !process.env.SQL20_NO && !process.env.SQL13_NO && !process.env.SQL12_NO && fs.existsSync(f24)) {
+      const r24 = await db.exec(fs.readFileSync(f24, 'utf8'));
+      const malas24 = r24[r24.length - 1].rows.filter((x) => x.estado !== 'OK');
+      if (malas24.length) throw new Error('SQL 24 con comprobaciones en FALLA: ' + malas24.map((x) => x.verificacion).join(' | '));
+    }
     if (validarConfig === false && !process.env.VALIDAR_CONFIG && !process.env.SQL13_NO && !process.env.SQL12_NO) {
       await db.exec('alter table public.restaurantes disable trigger restaurantes_validar_config');
     }
