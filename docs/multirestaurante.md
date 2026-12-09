@@ -4157,3 +4157,98 @@ Si se sube el código antes que el SQL, solo falla el mostrador (500); lo demás
 * **Cómo aplicarlo (ORDEN OBLIGATORIO: primero el SQL, después el código):** respaldo (`node supabase/exportar-respaldo.mjs` y copiar la carpeta fuera del repo) → pegar `22-cancelar-mostrador-solo-dueno.sql` con «Run without RLS»: **11 filas en OK** → `git push origin main` con la confirmación de Maiken → probar con un cajero que no ve ✕ en una venta de mostrador y con el dueño que sí. Si se sube el panel antes que el SQL, solo se esconde el botón (la base aún deja cancelar).
 * **Estado real (2026-12-05):** respaldo `respaldos/2026-12-05_04-06-17` (copiado a `D:RESPALDOS-RIVO`; el aviso de `auditoria_superadmin` 403 es a propósito) → SQL 22 con 11 filas OK → push c925657..5df98f9 → Vercel verificado (superadmin 401/401/405; menu, estado, restaurante, panel e index 200; mostrador sin sesión y con token falso 401). Falta que Maiken pruebe en vivo con un cajero.
 * **Pendientes que deja:** mostrar quién canceló y cuándo en el historial y en el cierre de caja (los datos ya se guardan); SQL 23 para H2.
+
+
+---
+
+## 28. Paso 1 de producción: huecos del superadmin (SQL 23), antimarco y cierre de caja (SQL 24)
+
+*Escrito el 2026-12-08, en local, **sin aplicar a la base real ni subir**. Los dos SQL y la pantalla pasaron revisión adversaria con Opus 5.5 (High): 28.4 y 28.7.*
+
+### 28.1 SQL 23: cerrar H2 y H3 (`supabase/23-cerrar-huecos-superadmin.sql`, reversa `23-revertir.sql`)
+
+La verificación en dos pasos (aal2) del superadmin solo la exige el servidor (`api/superadmin.js`); las políticas de la base (`es_superadmin()`) no la miran. Corrección a lo que decían los docs 27.8 y el comentario del SQL 21 («la base no puede exigirla»): **sí podría** (con el claim `aal` del token), simplemente no se hace todavía (28.8).
+
+| Hallazgo | Qué pasaba | Qué hace el 23 |
+|---|---|---|
+| **H2** | `mr_pedidos_delete` dejaba a un superadmin con sesión (sin MFA) borrar cualquier pedido, incluso cobrado y sin rastro. | Nadie con sesión borra un pedido con pago `aprobado` ni `pendiente` (un pago en curso: si se borra, el webhook de Wompi no encuentra el pedido ya cobrado). El superadmin sale de la política (el borrado lo hace el servidor). El dueño, con el módulo `comandas`, solo borra pedidos con pago `rechazado`, `error` o `anulado`. |
+| **H3** | `mr_miembros_insert/update/delete` solo pedían `es_superadmin()`: un superadmin sin MFA podía hacerse dueño de un restaurante. | Se quitan esas tres políticas **y** los permisos `insert, update, delete` de `authenticated` sobre `miembros` (defensa en profundidad, igual que `superadmins`). Las altas y bajas de personal las hace el servidor. Leer no cambia. |
+
+* Ninguna pantalla ni función del servidor usaba lo cerrado: el front y `api/` solo leen `miembros` con sesión; las funciones `sa_*` solo las ejecuta `service_role`. **No hay que subir código por el 23.**
+* **Orden peligroso:** no volver a correr el SQL 10 ni el 20 después del 23 (reabrirían el hueco).
+* 11 comprobaciones finales (esperadas 11 filas OK); la reversa tiene 6.
+* **Pruebas:** `pruebas/multirestaurante/sql23.mjs` (33: aplicar y repetir, reversa, atomicidad, matriz de borrado por rol y por estado de pago, escritura en `miembros`, el servidor sigue pudiendo, lo demás igual). El falso de Supabase aplica el 23 y el 24 (`SQL23_NO=1` / `SQL24_NO=1` los omiten). `endurecer.mjs`: la prueba REST «el cajero NO se sube a dueño» acepta ahora 403 (sin permiso de escritura) además de 0 filas; la sonda de PGlite sigue siendo del mundo SQL 13 (sin el 23) a propósito.
+
+### 28.2 Antimarco (B3)
+
+`panel.html`, `historial.html` y `menu-admin.html` ya no se pueden meter en un marco de otro sitio:
+
+1. **Cabeceras** en `vercel.json` para `/panel.html`, `/historial.html` y `/menu-admin.html`: `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `nosniff` y `noindex` (solo eso: no llevan la CSP completa ni `no-store` de la pantalla de superadmin).
+2. **Guardia en línea** al principio del `<head>` de cada página: dentro de un marco oculta la página y la detiene (`window.stop()`); si la dirección no es exactamente la suya (barra final, `%xx`), va a la exacta conservando consulta y fragmento, y ahí sí llegan las cabeceras. *Por qué las dos:* Vercel elige las cabeceras con la ruta cruda (24.13 R1), así que `/p%61nel.html` o `/panel.html/` las esquivan.
+* Pruebas: `pruebas/antimarco.test.js` (8) y `superadmin-pantalla.mjs` ajustada (esas tres páginas reciben SOLO las cabeceras antimarco; index, pedido y sw.js ninguna).
+* **Falta verificar en una vista previa de Vercel** (antes de `main`): `curl.exe -I` a `/panel.html` (con cabeceras) y a `/panel.html/` y `/p%61nel.html` (la guardia manda a la exacta), y **imprimir un ticket de prueba** (la impresión usa un marco `about:blank`).
+* Ojo a futuro: si algún día se agrega una CSP con `script-src` sin `'unsafe-inline'`, la guardia en línea quedaría bloqueada (habría que moverla a un archivo o usar su hash).
+
+### 28.3 B2 (marcas de impresión falseables) — **no se toca**
+
+`impreso_en`, `reimpresiones` y `estado_cambiado_en` se pueden escribir con sesión. Gravedad baja y la impresión real nunca se probó en la térmica; endurecerlo ahora arriesga romperla. Se revisa al hacer el paso 8 (impresora).
+
+### 28.4 Revisión adversaria del 23 y el antimarco (Opus 5.5, High)
+
+Veredicto: **aprobado con cambios**; los cambios ya están aplicados.
+
+| # | Gravedad | Hallazgo | Estado |
+|---|---|---|---|
+| 1 | Media | Al superadmin sin MFA le siguen quedando escrituras con sesión: cambiar `estado`, `vigente_hasta`, `modulos`, `plan`, `config` de cualquier restaurante, borrar menú/tarifas/configuración, crear y borrar restaurantes, cancelar pedidos web cobrados (`13-endurecer.sql:528`, `10:1478-1574`, `18:434-442`). Misma causa que H2/H3. | **Abierto, anotado** (28.8). |
+| 2 | Media | El 23 (primera versión) dejaba a superadmin y dueño borrar pedidos con el pago en curso. | **Corregido** (B7b, B11). |
+| 3 | Baja | La comprobación 2 daba OK también con la política vieja. | **Corregido:** exige que NO aparezca `es_superadmin`, `aprobado` ni `pendiente`; la reversa exige lo contrario. |
+| 4 | Baja | `authenticated` conservaba permisos de escritura sobre `miembros`. | **Corregido** (revoke + comprobación; la reversa los devuelve). |
+| 5 | Info | Las pruebas integradas no corrían con el 23. | **Corregido.** |
+| 6 | Baja | La guardia ocultaba pero no detenía el JavaScript; `/panel.html/` esquiva las cabeceras. | **Corregido** (`window.stop()` y redirección a la dirección exacta). |
+
+Confirmado sin problemas: nadie con sesión escribe en `miembros` por ningún camino legítimo; no hay camino en cascada hacia pedidos cobrados (`pedidos_restaurante_id_fkey` es NO ACTION, comprobado en PGlite; **en la base real no se comprobó**); `estado_pago` es `not null` con CHECK de 5 valores.
+
+### 28.5 SQL 24: cierre de caja (`supabase/24-cierre-de-caja.sql`, reversa `24-revertir.sql`)
+
+Función **de solo lectura** `public.cierre_caja(fecha, p_restaurante)` (normal, `security invoker`; no cambia ninguna tabla ni `resumen_jornada`). Devuelve para la jornada:
+* lo cobrado por **efectivo, transferencia, datáfono y Wompi** (pedidos y total), el total (cuadra con `resumen_jornada`) y una línea aparte para **Wompi de prueba** (`wompi_ambiente = 'test'`: no es plata real, pero suma en el total igual que en el resumen);
+* las **ventas canceladas** de la jornada (número, forma, total, si estaban cobradas, si ya se reembolsaron en Wompi, cuándo y si las canceló quien consulta o «otra persona del equipo»; los nombres del personal no se pueden leer desde el navegador) y cuántas **faltan por reembolsar en Wompi**;
+* las ventas **cobradas en otro día y canceladas dentro de esta jornada** (si la plata se devuelve hoy, el cajón de hoy queda corto aunque la venta siga sumando en el cierre de su día).
+
+Solo cuenta lo vendido (pago aprobado y no cancelado) y excluye los pedidos que nunca se pagaron. Solo la reciben el **dueño** de ese restaurante (con el módulo `comandas`; sin él, `null`, no un cierre en cero) y el superadmin; cajero, cocina y demás reciben `null`; `anon` no puede ejecutarla.
+* Una jornada se define por `creado_en` y la zona fija `America/Bogota`, igual que `resumen_jornada`: un pedido web pagado después del corte queda en la jornada en que se creó.
+* 9 comprobaciones finales. **Pruebas:** `sql24.mjs` (28: aplicar, cuentas por forma, cancelados, quién puede, otros días, reembolsos, Wompi de prueba, módulo, bordes de la jornada).
+
+### 28.6 Pantalla: «Cierre de caja» en `historial.html`
+
+Bajo las tarjetas del resumen, el dueño ve el cuadro con las cuatro formas de cobro, la línea de Wompi de prueba y de «sin forma de pago» solo si existen, el total, las ventas canceladas (dice si hay que devolver la plata en el local o reembolsar en Wompi, y si ya se reembolsó) y las de días anteriores canceladas hoy. Para los demás roles no aparece nada, tampoco el error; si la función falla, el dueño ve «No se pudo calcular» y el resumen de siempre sigue igual. Todo se pinta como texto y los números con `Number()`. Si se cambia de jornada rápido, las respuestas viejas se descartan.
+* Orden al aplicarlo: primero el SQL 24, después subir el código (sin el SQL, el dueño ve «No se pudo calcular»).
+* **Pruebas:** `panel.mjs` escenario 20 (7: el dueño ve las cuatro formas y los deltas exactos, la cancelada no suma, el cajero no ve nada); la comparación «Taqueiros idéntico» excusa SOLO el cuadro `.cierre`.
+
+### 28.7 Revisión adversaria del SQL 24 y la pantalla (Opus 5.5, High)
+
+Veredicto: **aprobado con cambios**, sin huecos de seguridad ni de aislamiento. Corregido:
+
+| # | Gravedad | Hallazgo | Estado |
+|---|---|---|---|
+| M1 | Media | Una venta de un día anterior cancelada hoy cambiaba el cierre de ese día sin dejar rastro en el de hoy. | **Corregido** (lista «de otros días», E1). Reabrir una venta vieja hace lo contrario y **no** se muestra (anotado). |
+| M2 | Media | No se sabía qué cancelada de Wompi ya se había reembolsado. | **Corregido** (`reembolsado`, «faltan por reembolsar», E2). |
+| B1 | Baja | Un dueño sin el módulo `comandas` veía $0 en vez de nada. | **Corregido** (E4). |
+| B2 | Baja | Los pagos de prueba de Wompi contaban como plata real. | **Corregido** (línea propia, E3). |
+| B3 | Baja | Un cajero puede cancelar un pedido web cobrado y el superadmin sin aal2 puede reabrirlo: cambian las cifras. | **Abierto:** solo las ventas de mostrador están limitadas al dueño; el resto, con el hallazgo 1 (28.8). |
+| B4 | Baja | Un cajero podía ver «No se pudo calcular». | **Corregido** (solo dueño y superadmin). |
+| B5 | Baja | Cambiar de jornada rápido podía dejar pintado el cierre de otra. | **Corregido** (secuencia de peticiones; el título lleva la fecha de la jornada). |
+| I1 | Info | Contadores sin `Number()`. | **Corregido.** |
+| I2 | Info | Se devuelve `referencia` y la pantalla no la usa. | Se deja (el dueño ya la lee por RLS; la usan las pruebas). |
+
+### 28.8 Decisión pendiente (hallazgo 1 y B3)
+
+¿Hacer que `es_superadmin()` exija `aal2` (un SQL 25)? Cerraría de un golpe todas las escrituras del superadmin con sesión sin MFA. Costo: un superadmin sin verificación en dos pasos perdería la vista de todos los restaurantes desde el navegador (la pantalla de superadmin ya exige MFA, así que no debería afectarla). Falta comprobarlo con una sesión real.
+
+### 28.9 Cómo aplicarlo y estado
+
+1. Respaldo (`node supabase/exportar-respaldo.mjs`, copiar la carpeta a `D:\RESPALDOS-RIVO\`; el aviso de `auditoria_superadmin` 403 es a propósito).
+2. SQL 23 («Run without RLS»: **11 filas OK**) y SQL 24 (**9 filas OK**), en ese orden, antes de subir.
+3. Push (código del cierre de caja y antimarco) con la confirmación de Maiken; antes, vista previa de Vercel para el antimarco (28.2).
+4. Verificar en vivo: cuadre del cierre con ventas reales de mostrador (efectivo, transferencia, datáfono) y un pedido por Wompi sandbox; el cajero no ve el cuadro.
+* [ ] Pendiente (todo lo de arriba). Línea base de pruebas tras este paso: ver la sección 8 del traspaso + sql23 33, sql24 28, antimarco 8, panel (466 + 7 del escenario 20).
