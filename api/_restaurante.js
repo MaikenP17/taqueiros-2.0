@@ -385,15 +385,16 @@ function conRespaldoEnv(restaurante, valorDb, nombreVariable, env) {
    - Si restaurante_secretos.otros.wompi_modo es 'test' o 'produccion', manda
      eso y se ignora lo que diga el navegador (un cliente no puede pedir "test"
      para pagar con tarjetas de prueba en un restaurante real).
-   - Si no esta definido, solo Taqueiros conserva lo de siempre (el modo que
-     manda su pagina); cualquier otro restaurante queda sin pagos hasta que se
-     configure. Devuelve "test" | "produccion" | null. */
-function modoDePago(restaurante, secretos, modoDelCliente) {
+   - Si no esta definido, solo Taqueiros (el demo) cobra y SIEMPRE en prueba:
+     el navegador ya no puede pedir "produccion" (docs 29). Para cobrar de verdad
+     se fija otros.wompi_modo = "produccion" en la base. Cualquier otro
+     restaurante queda sin pagos hasta que se configure.
+     Devuelve "test" | "produccion" | null. El tercer parametro (lo que diga el
+     navegador) se sigue recibiendo para no cambiar el contrato y se ignora. */
+function modoDePago(restaurante, secretos, _modoDelCliente) {
   const otros = (secretos && secretos.otros) || {};
   if (otros.wompi_modo === "test" || otros.wompi_modo === "produccion") return otros.wompi_modo;
-  if (restaurante.id === RESTAURANTE_TAQUEIROS_ID) {
-    return modoDelCliente === "produccion" ? "produccion" : "test";
-  }
+  if (restaurante.id === RESTAURANTE_TAQUEIROS_ID) return "test";
   return null;
 }
 

@@ -1341,12 +1341,13 @@ export async function correrEscenarios(opts) {
       return es(a.integridad === 'E1' && a.eventos === null && b.integridad === 'DB1' && c.integridad === null && c.eventos === null
         && d.telefono === null && d.apikey === null && e.telefono === '57300' && e.restauranteId === TAQUEIROS_ID, JSON.stringify([a, b, c, d, e]));
     });
-    await T('modoDePago: manda el del restaurante; el del navegador solo cuenta en Taqueiros sin configurar', async () => {
+    await T('modoDePago: manda el del restaurante; el navegador NUNCA elige (Taqueiros sin configurar queda siempre en prueba)', async () => {
       const taq = { id: TAQUEIROS_ID }; const otro = { id: '11111111-1111-4111-8111-111111111111' };
       return es(R.modoDePago(otro, { otros: { wompi_modo: 'test' } }, 'produccion') === 'test'
         && R.modoDePago(otro, { otros: { wompi_modo: 'produccion' } }, 'test') === 'produccion'
         && R.modoDePago(otro, {}, 'produccion') === null && R.modoDePago(otro, { otros: { wompi_modo: 'raro' } }, 'test') === null
-        && R.modoDePago(taq, {}, 'produccion') === 'produccion' && R.modoDePago(taq, {}, 'xxx') === 'test'
+        && R.modoDePago(taq, {}, 'produccion') === 'test' && R.modoDePago(taq, {}, 'xxx') === 'test' && R.modoDePago(taq, {}, undefined) === 'test'
+        && R.modoDePago(taq, { otros: { wompi_modo: 'produccion' } }, 'test') === 'produccion'
         && R.modoDePago(taq, { otros: { wompi_modo: 'test' } }, 'produccion') === 'test', '');
     });
 
@@ -2550,17 +2551,20 @@ export async function correrEscenarios(opts) {
       return es(p.wompi_ambiente === 'prod' && r.status === 200 && p.estado === 'pendiente_pago' && p.estado_pago === 'pendiente', `${p.wompi_ambiente} ${r.status} ${p.estado}/${p.estado_pago}`);
     });
     if (!real) {
-      await T('H1 Taqueiros (transitorio, modo sin fijar): un pedido creado en produccion no se aprueba con un evento de PRUEBA', async () => {
+      await T('H1 Taqueiros (modo sin fijar): un pedido marcado como produccion (uno viejo) no se aprueba con un evento de PRUEBA', async () => {
         const prodT = (await leer('productos', `restaurante_id=eq.${TAQUEIROS_ID}&disponible=is.true&select=id,precio&limit=1`))[0];
-        process.env.WOMPI_INTEGRITY_SECRET_PROD = 'ENV-integridad-prod-' + sfx; process.env.WOMPI_EVENTS_SECRET_TEST = 'ENV-eventos-' + sfx;
-        todosLosSecretos.push(process.env.WOMPI_INTEGRITY_SECRET_PROD, process.env.WOMPI_EVENTS_SECRET_TEST);
+        process.env.WOMPI_INTEGRITY_SECRET_TEST = 'ENV-integridad-' + sfx; process.env.WOMPI_EVENTS_SECRET_TEST = 'ENV-eventos-' + sfx;
+        todosLosSecretos.push(process.env.WOMPI_INTEGRITY_SECRET_TEST, process.env.WOMPI_EVENTS_SECRET_TEST);
         try {
           const c = await invocar(M.crear, { metodo: 'POST', host: HOST_TAQUEIROS, cuerpo: cuerpoPedido([{ id: prodT.id, cantidad: 1, precio: prodT.precio }], cliente(), 'produccion') });
           if (c.cuerpo && c.cuerpo.referencia) creados.pedidosTaqueiros.push(c.cuerpo.referencia);
+          // un pedido viejo de cuando el modo todavia lo elegia el navegador: queda marcado como produccion en la base
+          await parchear('pedidos', `referencia=eq.${c.cuerpo.referencia}`, { wompi_ambiente: 'prod' });
+          const fv = await invocar(M.firma, { metodo: 'POST', host: HOST_TAQUEIROS, cuerpo: { referencia: c.cuerpo.referencia, montoEnCentavos: c.cuerpo.total * 100, modo: 'pruebas' } });
           const r = await webhook(evento({ referencia: c.cuerpo.referencia, montoCentavos: c.cuerpo.total * 100, secreto: process.env.WOMPI_EVENTS_SECRET_TEST, ambiente: 'test' }));
           const p = await pedidoDe({ id: TAQUEIROS_ID }, c.cuerpo.referencia);
-          return es(c.status === 200 && p.wompi_ambiente === 'prod' && r.status === 200 && p.estado === 'pendiente_pago', `${c.status} ${p && p.wompi_ambiente} ${r.status} ${p && p.estado}`);
-        } finally { delete process.env.WOMPI_INTEGRITY_SECRET_PROD; delete process.env.WOMPI_EVENTS_SECRET_TEST; }
+          return es(c.status === 200 && p.wompi_ambiente === 'prod' && r.status === 200 && p.estado === 'pendiente_pago' && fv.status === 409 && !(fv.cuerpo && fv.cuerpo.firma), `${c.status} ${p && p.wompi_ambiente} ${r.status} ${p && p.estado} firma=${fv.status}`);
+        } finally { delete process.env.WOMPI_INTEGRITY_SECRET_TEST; delete process.env.WOMPI_EVENTS_SECRET_TEST; }
       });
     }
     await T('webhook: el checksum en MAYUSCULAS (como lo manda Wompi) se acepta; uno de otro largo -> 401 (no 500)', async () => {
@@ -2580,15 +2584,24 @@ export async function correrEscenarios(opts) {
       });
     });
     if (!real) {
-      await T('H1 Taqueiros (transitorio): un pedido creado en produccion no se puede volver a firmar en prueba con generar-firma', async () => {
+      await T('Taqueiros sin wompi_modo: pedir "produccion" desde el navegador NO cobra en produccion (se crea y se firma en prueba; sin secreto de prueba, 500)', async () => {
         const prodT = (await leer('productos', `restaurante_id=eq.${TAQUEIROS_ID}&disponible=is.true&select=id,precio&limit=1`))[0];
         process.env.WOMPI_INTEGRITY_SECRET_TEST = 'ENV-integridad-' + sfx; process.env.WOMPI_INTEGRITY_SECRET_PROD = 'ENV-integridad-prod-' + sfx;
         todosLosSecretos.push(process.env.WOMPI_INTEGRITY_SECRET_PROD);
         try {
           const c = await invocar(M.crear, { metodo: 'POST', host: HOST_TAQUEIROS, cuerpo: cuerpoPedido([{ id: prodT.id, cantidad: 1, precio: prodT.precio }], cliente(), 'produccion') });
           if (c.cuerpo && c.cuerpo.referencia) creados.pedidosTaqueiros.push(c.cuerpo.referencia);
-          const f = await invocar(M.firma, { metodo: 'POST', host: HOST_TAQUEIROS, cuerpo: { referencia: c.cuerpo.referencia, montoEnCentavos: c.cuerpo.total * 100, modo: 'pruebas' } });
-          return es(c.status === 200 && f.status === 409 && !(f.cuerpo && f.cuerpo.firma), `${c.status} ${f.status}`);
+          const ped = c.cuerpo && c.cuerpo.referencia ? (await leer('pedidos', `referencia=eq.${c.cuerpo.referencia}&select=wompi_ambiente`))[0] : null;
+          const f = await invocar(M.firma, { metodo: 'POST', host: HOST_TAQUEIROS, cuerpo: { referencia: c.cuerpo.referencia, montoEnCentavos: c.cuerpo.total * 100, modo: 'produccion' } });
+          // con el navegador pidiendo "produccion" el pedido nace en prueba y se firma en prueba: jamas se usa el secreto de produccion
+          const firmaTest = crypto.createHash('sha256').update(`${c.cuerpo.referencia}${c.cuerpo.total * 100}COP${process.env.WOMPI_INTEGRITY_SECRET_TEST}`).digest('hex');
+          const okProd = !!(c.status === 200 && ped && ped.wompi_ambiente === 'test' && f.status === 200 && f.cuerpo && f.cuerpo.firma === firmaTest);
+          const infoProd = `${c.status} ${ped && ped.wompi_ambiente} ${f.status}`;
+          // y si solo existe el secreto de PRODUCCION (el de prueba no), no se cobra en produccion: 500, sin pedido
+          delete process.env.WOMPI_INTEGRITY_SECRET_TEST;
+          const c2 = await invocar(M.crear, { metodo: 'POST', host: HOST_TAQUEIROS, cuerpo: cuerpoPedido([{ id: prodT.id, cantidad: 1, precio: prodT.precio }], cliente(), 'produccion') });
+          if (c2.cuerpo && c2.cuerpo.referencia) creados.pedidosTaqueiros.push(c2.cuerpo.referencia);
+          return es(okProd && c2.status === 500 && !(c2.cuerpo && c2.cuerpo.referencia), `${infoProd} c2=${c2.status}`);
         } finally { delete process.env.WOMPI_INTEGRITY_SECRET_TEST; delete process.env.WOMPI_INTEGRITY_SECRET_PROD; }
       });
     }

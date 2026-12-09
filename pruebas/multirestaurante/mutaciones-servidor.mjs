@@ -88,7 +88,8 @@ m('sin copia vieja cuando Supabase falla', '_restaurante.js', 'if (hit && hit.re
 m('la transicion sin SQL 11 vale para cualquier host', '_restaurante.js', 'tablaDominiosAusente(err) && HOSTS_TRANSITORIOS_TAQUEIROS.includes(host)', 'tablaDominiosAusente(err)');
 m('el respaldo de entorno sirve a cualquier restaurante', '_restaurante.js', 'if (restaurante.id === RESTAURANTE_TAQUEIROS_ID) {\n    const v =', 'if (true) {\n    const v =');
 m('el modo de cobro lo decide el navegador', '_restaurante.js', 'if (otros.wompi_modo === "test" || otros.wompi_modo === "produccion") return otros.wompi_modo;', 'if (false) return otros.wompi_modo;');
-m('el modo del navegador vale para cualquier restaurante sin configurar', '_restaurante.js', 'if (restaurante.id === RESTAURANTE_TAQUEIROS_ID) {\n    return modoDelCliente', 'if (true) {\n    return modoDelCliente');
+m('cualquier restaurante sin configurar cobra en prueba (no solo Taqueiros)', '_restaurante.js', 'if (restaurante.id === RESTAURANTE_TAQUEIROS_ID) return "test";', 'if (true) return "test";');
+m('el navegador vuelve a poder elegir el modo de Taqueiros (pedir produccion cobra en produccion)', '_restaurante.js', 'if (restaurante.id === RESTAURANTE_TAQUEIROS_ID) return "test";', 'if (restaurante.id === RESTAURANTE_TAQUEIROS_ID) return _modoDelCliente === "produccion" ? "produccion" : "test";');
 m('los secretos de prueba se usan en produccion (secretosWompi ignora el modo)', '_restaurante.js', 'const prod = modo === "produccion";', 'const prod = false;');
 m('suspendido sigue sirviendo', '_restaurante.js', 'if (r.estado === "suspendido") {', 'if (false) {');
 m('no hay periodo de gracia', '_restaurante.js', 'if (vencidoHace <= gracia) {', 'if (false) {');
@@ -252,7 +253,7 @@ m('14 publico: se entrega la llave aunque no sea del modo (la de prueba en produ
 m('14 publico: se entrega la llave aunque no haya secreto de integridad', '_publico.js', 'llave_publica: ex.modo && llave && ex.integridadOk && modulos.pasarela ? llave : null', 'llave_publica: ex.modo ? llave : null');
 m('14 publico: la pasarela se ofrece aunque falte el secreto de integridad', '_publico.js', 'disponible: !!(ex.modo && llave && ex.integridadOk && modulos.pasarela),', 'disponible: !!(ex.modo && llave && modulos.pasarela),');
 m('14 publico: la pasarela apagada en modulos se ignora', '_publico.js', 'disponible: !!(ex.modo && llave && ex.integridadOk && modulos.pasarela),', 'disponible: !!(ex.modo && llave && ex.integridadOk),');
-m('14 publico: el modo de pago lo elige el navegador (se asume produccion)', '_publico.js', 'modoDePago(restaurante, secretos, undefined)', 'modoDePago(restaurante, secretos, "produccion")');
+m('14 publico: el modo de pago lo elige el navegador (se asume produccion)', '_publico.js', 'modoDePago(restaurante, secretos, undefined)', 'modoDePago(restaurante, secretos, "produccion")', { equivalente: 'desde el docs 29 modoDePago ignora lo que diga el navegador: pasarle produccion no cambia nada (la defensa real esta en modoDePago y la cubren las dos mutaciones de _restaurante.js)' });
 m('14 publico: el respaldo de Taqueiros se usa para CUALQUIER restaurante', '_publico.js', 'if (!restaurante || restaurante.id !== RESTAURANTE_TAQUEIROS_ID) return cfg;', 'if (!restaurante) return cfg;');
 m('14 publico: el respaldo pisa lo que ya tiene la base', '_publico.js', 'const completa = mezclar(CONFIG_TAQUEIROS, cfg, cuenta);', 'const completa = mezclar(cfg, CONFIG_TAQUEIROS, cuenta);');
 m('14 publico: el nombre del restaurante no se limpia', '_publico.js', 'nombre: texto(restaurante.nombre, 120) || restaurante.slug,', 'nombre: restaurante.nombre,');

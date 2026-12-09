@@ -139,8 +139,8 @@ module.exports = async (req, res) => {
     // Un evento de PRUEBA (tarjetas de prueba de Wompi, firmado con el secreto
     // de prueba del restaurante) solo vale para un pedido que se creo en prueba
     // y en un restaurante que no cobra en produccion. Sin esto, un pedido real
-    // firmado en prueba (Taqueiros acepta todavia el modo del navegador, o un
-    // pedido viejo de cuando el restaurante estaba en prueba) entraria a cocina
+    // firmado en prueba (un pedido viejo de cuando el modo todavia lo elegia el
+    // navegador, o de cuando el restaurante estaba en prueba) entraria a cocina
     // pagado con una tarjeta de prueba. Se responde 200: el evento es legitimo
     // (la firma es buena) y no tiene sentido que Wompi lo reintente.
     const ambienteEvento = environment === "prod" ? "prod" : "test";

@@ -229,8 +229,8 @@ module.exports = async (req, res) => {
     const moneda = "COP";
 
     // Las llaves son del restaurante y se leen aqui, en el servidor, en cada uso.
-    // El modo (prueba/produccion) lo decide el servidor; el del navegador solo
-    // cuenta para Taqueiros mientras no se configure (ver modoDePago).
+    // El modo (prueba/produccion) lo decide el servidor; el del navegador se
+    // ignora (ver modoDePago).
     const secretos = await leerSecretos(restaurante);
     const modoCobro = modoDePago(restaurante, secretos, modo);
     const secreto = modoCobro ? secretosWompi(restaurante, secretos, modoCobro).integridad : null;
