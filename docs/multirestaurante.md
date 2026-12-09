@@ -4288,7 +4288,7 @@ Revisado el 2026-12-08 en el panel: `SUPABASE_SERVICE_ROLE_KEY`, `CALLMEBOT_*`, 
 
 ### 29.4 Revisión de Opus: pendientes recomendados (no obligatorios)
 
-* **Mensaje de 429:** el 429 de Vercel no trae JSON; `index.html` y `panel-mostrador.js` muestran su error genérico. Poner «Demasiados intentos, espera un minuto» (sin excluir de la regla a quien traiga `Authorization`: sería un bypass).
+* ~~**Mensaje de 429**~~ HECHO el 2026-12-08: `index.html` avisa «Hay demasiados intentos seguidos desde tu conexión. Espera un minuto…» y `panel-mostrador.js` (`mensajeDeError(429)`) dice que reintentar no duplica el pedido; sin excluir de la regla a quien traiga `Authorization` (sería un bypass). Se regeneró a propósito `esperado/parte-b-index.diff` (solo cambian esas líneas). El service worker no cachea HTML ni scripts: no hizo falta subir su versión.
 * Un cajero o clientes tras la misma IP compartida (CGNAT) suman en el mismo contador; el contador es por proyecto, no por restaurante. Revisar el tope cuando haya más restaurantes.
 * `generar-firma` no la llama ninguna página (comentario de `generar-firma.js:15`): se le podría poner un tope más bajo.
 * Nominatim (`_ubicacion.js`) recibe llamadas desde `crear-pedido`; su política es 1 por segundo.
