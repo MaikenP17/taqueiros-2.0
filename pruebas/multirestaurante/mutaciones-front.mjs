@@ -80,7 +80,8 @@ m('index: el menu de respaldo no distingue restaurantes (no usa RP.leer)', HTML,
 /* ---- ejecucion ------------------------------------------------------------------------------------------------------------------------ */
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'taq-mut-front-'));
 const leer = (f) => fs.readFileSync(path.join(REPO, f), 'utf8').replace(/\r\n/g, '\n');
-const original = { [HTML]: leer(HTML), [PED]: leer(PED), [LIB]: leer(LIB) };
+// opciones-texto.js: las paginas lo cargan como script comun (front.mjs lo copia tambien para la comparacion sin tema)
+const original = { [HTML]: leer(HTML), [PED]: leer(PED), [LIB]: leer(LIB), 'opciones-texto.js': leer('opciones-texto.js') };
 
 function correr(carpeta, solo) {
   const r = spawnSync(process.execPath, [path.join(REPO, 'pruebas', 'multirestaurante', 'front.mjs')], {
@@ -104,6 +105,23 @@ function carpetaConMutacion(mu) {
 }
 
 const resumen = { detectadas: 0, equivalentes: [], sobreviven: [], errores: [] };
+
+// ---- espera del pago: el widget de Wompi puede quedarse en "verificacion" aunque el servidor ya lo aprobo (escenario 6c) --------
+m('index: no se vigila el pago mientras el widget esta abierto', HTML, '  vigilarPago(pedido);\n}', '}', '^6c\\.');
+m('index: sin pagado_en en el servidor ya se da por pagado (basta cualquier respuesta)', HTML, 'return Array.isArray(filas) && filas.length > 0 && !!filas[0].pagado_en;', 'return Array.isArray(filas);', '^6c\\.');
+m('index: la confirmacion puede mostrarse dos veces (se quitan los dos candados)', HTML, 'if(!pedido || pedido.confirmado || pagosConfirmados.has(pedido.referencia)) return;', 'if(!pedido) return;', '^6c\\.',
+  { tambien: [HTML, 'if(pedido && (pedido.confirmado || pagosConfirmados.has(pedido.referencia))) return;', ''] });
+m('index: al confirmar no se cierra el widget de Wompi', HTML, '.forEach(el => el.remove());', '.forEach(el => el);', '^6c\\.');
+m('index: al abrir la pagina no se retoma el pago a medias', HTML, 'if(!new URLSearchParams(window.location.search).get("id")) reanudarPagoPendiente();', '', '^6c\\.');
+m('index: un pago reciente sin aprobar no se vuelve a vigilar tras recargar', HTML, 'const reciente = edad >= 0 && edad < PAGO_VIGILA_MS;', 'const reciente = false;', '^6c\\.');
+m('index: tras un rechazo se sigue vigilando y luego confirma', HTML, '    dejarDeVigilarPago();\n    RP.borrar(PENDING_ORDER_KEY);', '    RP.borrar(PENDING_ORDER_KEY);', '^6c\\.');
+m('index: lo ya confirmado no se marca en el navegador (la confirmacion se repite al recargar)', HTML, 'RP.guardar(PENDING_ORDER_KEY, Object.assign({}, pedido, { confirmado: true }));', '', '^6c\\.');
+m('index: un pedido pagado de hace mas de 15 minutos reabre la confirmacion', HTML, 'if(!reciente){ RP.borrar(PENDING_ORDER_KEY); return; }', '', '^6c\\.');
+m('index: un aviso tardio del widget tapa la confirmacion', HTML, 'if(pedido && (pedido.confirmado || pagosConfirmados.has(pedido.referencia))) return;', '', '^6c\\.');
+m('index: el regreso de PSE confirma con la transaccion de otro pedido', HTML, 'json.data.reference === pedidoGuardado.referencia', 'true', '^6c\\.');
+m('index: un rechazo deja el pedido guardado (la recarga dice estamos confirmando)', HTML, '    RP.borrar(PENDING_ORDER_KEY);   // no hay pago a medias', '    // no hay pago a medias', '^6c\\.');
+m('index: la vigilancia nunca termina', HTML, 'if(Date.now() > v.fin){ dejarDeVigilarPago(); return; }', '', '^6c\\.',
+  { equivalente: 'solo ahorra consultas pasados 15 minutos; lo cubre el sondeo acotado de pagos viejos (se verifica a mano: tarda 15 minutos de reloj, no cabe en una prueba)' });
 
 console.log('Linea base: el frontend sin tocar debe pasar todos los escenarios...');
 const base = correr(carpetaConMutacion({ archivo: HTML, buscar: '<title>Pedidos en línea</title>', reemplazar: '<title>Pedidos en línea</title>' }), '^(1|1b|3|3b|4|6|8|9)\\.');

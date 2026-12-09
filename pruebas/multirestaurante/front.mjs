@@ -759,6 +759,109 @@ async function escenario(nombre, fn) {
     comprobar(await b.eval(`localStorage.getItem('seguimiento-v2')`) === null && (await b.eval(`document.getElementById('bannerPedido').classList.contains('show')`)) === false, 'el banner de seguimiento de A no aparece en B (otro origen)');
   });
 
+  await escenario('6c. El widget de Wompi se queda en "Pago en verificacion" aunque el pago ya fue aprobado: la pagina lo detecta sola (cierra el widget y confirma), tambien tras recargar, y nunca confirma dos veces', async () => {
+    const llenarYPagar = async (pg) => {
+      await pg.clic('.card[data-id="pizza"] .add-btn');
+      await pg.clic('#openCartBtn');
+      await pg.clic('#payOnlineBtn');
+      await pg.esperar(`function(){return document.getElementById('paymentFormOverlay').classList.contains('open');}`, 5000, 'formulario');
+      await pg.escribir('#pf-nombre', 'Cliente de Prueba'); await pg.escribir('#pf-telefono', '3001234567'); await pg.escribir('#pf-email', 'prueba@example.com');
+      await pg.eval(`(function(){var r=document.querySelector('input[name=tipoPedido][value=llevar]');r.checked=true;r.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
+      await pg.esperar(`function(){return !document.getElementById('paymentFormSubmitBtn').disabled;}`, 5000, 'boton habilitado');
+      await pg.clic('#paymentFormSubmitBtn');
+      await pg.esperar(`function(){return window.__wompi && window.__wompi.length===1;}`, 8000, 'widget de Wompi');
+      return JSON.parse(await pg.eval('JSON.stringify(window.__wompi[0])')).reference;
+    };
+    const pagarEnServidor = (ref) => parchear('pedidos', `referencia=eq.${ref}`, { estado: 'nuevo', estado_pago: 'aprobado', pagado_en: new Date().toISOString() });
+    const abierta = (pg, id) => pg.eval(`document.getElementById('${id}').classList.contains('open')`);
+
+    // (1) el widget queda abierto sin avisar; el servidor aprueba el pago
+    const a = await abrir('alfa', URL_N('alfa.localhost') + '/');
+    const ref1 = await llenarYPagar(a);
+    await a.eval(`document.body.insertAdjacentHTML('beforeend','<div class="waybox-backdrop"></div><div class="waybox-modal"><iframe class="waybox-iframe"></iframe></div>'); true`);
+    await new Promise((r) => setTimeout(r, 4800));
+    comprobar(!(await abierta(a, 'confirmOverlay')), 'mientras el pago NO esta aprobado en el servidor, no se confirma nada (el widget sigue abierto)');
+    comprobar((await a.eval(`document.querySelectorAll('.waybox-modal').length`)) === 1, 'y el widget no se toca');
+    await pagarEnServidor(ref1);
+    await a.esperar(`function(){return document.getElementById('confirmOverlay').classList.contains('open');}`, 12000, 'confirmacion automatica');
+    comprobar((await a.eval(`document.querySelectorAll('.waybox-modal, .waybox-backdrop').length`)) === 0, 'al confirmarse se cierra el widget de Wompi');
+    comprobar((await a.eval(`document.getElementById('confirmRef').textContent`)) === 'Referencia: ' + ref1 && (await a.eval(`document.getElementById('confirmTitulo').textContent`)) === '¡Pedido confirmado! 🍕', 'la confirmacion es la del pedido pagado');
+    // si despues el widget avisa APPROVED, no se vuelve a abrir la confirmacion (ya estaba y el cliente la cerro)
+    await a.clic('#confirmBackBtn');
+    await a.eval(`window.__wompiCb({ transaction: { status: 'APPROVED', id: 'tx-9' } }); true`);
+    await new Promise((r) => setTimeout(r, 600));
+    comprobar(!(await abierta(a, 'confirmOverlay')), 'un aviso APPROVED tardio del widget no vuelve a abrir la confirmacion (nunca dos veces)');
+    comprobar(a.errores.length === 0, 'sin errores de JavaScript', a.errores.join('|'));
+
+    // (2) el cliente recarga con el pago en curso: la pagina lo retoma
+    const b = await abrir('alfa', URL_N('alfa.localhost') + '/');
+    const ref2 = await llenarYPagar(b);
+    await b.ir(URL_N('alfa.localhost') + '/');
+    await b.esperar(`function(){return document.getElementById('paymentStatusOverlay').classList.contains('open');}`, 8000, 'aviso al recargar');
+    comprobar(/Estamos confirmando tu pago/.test(await b.eval(`document.getElementById('statusTitle').textContent`)) && !(await abierta(b, 'confirmOverlay')),
+      'al recargar con un pago reciente sin aprobar: aviso "Estamos confirmando tu pago" (sin confirmar todavia)');
+    await pagarEnServidor(ref2);
+    await b.esperar(`function(){return document.getElementById('confirmOverlay').classList.contains('open');}`, 12000, 'confirmacion tras recargar');
+    comprobar((await b.eval(`document.getElementById('confirmRef').textContent`)) === 'Referencia: ' + ref2 && !(await abierta(b, 'paymentStatusOverlay')),
+      'tras recargar, cuando el servidor lo aprueba se muestra la confirmacion y se quita el aviso');
+
+    // (3) recarga cuando ya estaba aprobado: confirma de una
+    const c = await abrir('alfa', URL_N('alfa.localhost') + '/');
+    const ref3 = await llenarYPagar(c);
+    await pagarEnServidor(ref3);
+    await c.ir(URL_N('alfa.localhost') + '/');
+    await c.esperar(`function(){return document.getElementById('confirmOverlay').classList.contains('open');}`, 8000, 'confirmacion inmediata');
+    comprobar((await c.eval(`document.getElementById('confirmRef').textContent`)) === 'Referencia: ' + ref3, 'recargar con el pago ya aprobado: confirmacion de una, sin aviso intermedio');
+
+    // (3b) ya se mostro: recargar otra vez NO repite la confirmacion (Opus, hallazgo 1)
+    await c.ir(URL_N('alfa.localhost') + '/');
+    await c.esperar(`function(){return document.documentElement.classList.contains('rp-listo');}`, 8000, 'recarga');
+    await new Promise((r) => setTimeout(r, 1500));
+    comprobar(!(await abierta(c, 'confirmOverlay')) && !(await abierta(c, 'paymentStatusOverlay')) && (await c.eval(`localStorage.getItem('pedido-pendiente-v2')`)) === null,
+      'recargar despues de ver la confirmacion: no se repite y se limpia el pedido guardado');
+
+    // (3c) un pedido pagado de hace mas de 15 minutos guardado en el navegador: no se abre nada y se descarta (Opus, hallazgo 1)
+    await c.eval(`localStorage.setItem('pedido-pendiente-v2', JSON.stringify({ rid: JSON.parse(localStorage.getItem('carrito-v2') || '{"rid":null}').rid || RP.datos.id,
+      v: { referencia: 'PED-1700000000000-aaaaaa', enlace: '${ref3}', items: [{ id: 'pizza', nombre: 'Pizza', cantidad: 1, precio: 30000 }], total: 30000, cliente: {} } })); true`);
+    await c.ir(URL_N('alfa.localhost') + '/');
+    await c.esperar(`function(){return document.documentElement.classList.contains('rp-listo');}`, 8000, 'recarga con pedido viejo');
+    await new Promise((r) => setTimeout(r, 1500));
+    comprobar(!(await abierta(c, 'confirmOverlay')) && !(await abierta(c, 'paymentStatusOverlay')) && (await c.eval(`localStorage.getItem('pedido-pendiente-v2')`)) === null,
+      'un pedido pagado de hace mas de 15 minutos no reabre la confirmacion y se descarta');
+
+    // (3d) un aviso tardio del widget (PENDING/DECLINED) despues de confirmar no tapa la confirmacion (Opus, hallazgo 2)
+    await a.eval(`window.__wompiCb({ transaction: { status: 'PENDING', id: 'tx-p' } }); window.__wompiCb({ transaction: { status: 'DECLINED', id: 'tx-d' } }); true`);
+    await new Promise((r) => setTimeout(r, 400));
+    comprobar(!(await abierta(a, 'paymentStatusOverlay')), 'un PENDING o DECLINED tardio del widget, ya confirmado el pedido, no abre ningun aviso');
+
+    // (3e) regreso de PSE (?id=): una transaccion de OTRO pedido no confirma nada (Opus, hallazgo 3)
+    const e = await abrir('alfa', URL_N('alfa.localhost') + '/');
+    const ref5 = await llenarYPagar(e);
+    await e.eval(`window.fetch = (function (orig) { return function (u, o) { return /transactions[/]/.test(String(u)) ? Promise.resolve({ json: function () { return Promise.resolve({ data: { status: 'APPROVED', reference: 'PED-OTRO-1', id: 'x' } }); } }) : orig.apply(this, arguments); }; })(window.fetch);
+      window.history.replaceState({}, '', '/?id=tx-ajena'); comprobarRegresoDePago(); true`);
+    await new Promise((r) => setTimeout(r, 1200));
+    comprobar(!(await abierta(e, 'confirmOverlay')), 'el regreso con el id de una transaccion de otro pedido no muestra "Pedido confirmado"');
+    await e.eval(`window.fetch = (function (orig) { return function (u, o) { return /transactions[/]/.test(String(u)) ? Promise.resolve({ json: function () { return Promise.resolve({ data: { status: 'APPROVED', reference: '${ref5}', id: 'x' } }); } }) : orig.apply(this, arguments); }; })(window.fetch);
+      window.history.replaceState({}, '', '/?id=tx-propia'); comprobarRegresoDePago(); true`);
+    await e.esperar(`function(){return document.getElementById('confirmOverlay').classList.contains('open');}`, 6000, 'confirmacion con su propia transaccion');
+    comprobar(true, 'el regreso con la transaccion de ESTE pedido si confirma');
+
+    // (4) pago rechazado: no se confirma nunca aunque el servidor despues diga otra cosa
+    const d = await abrir('alfa', URL_N('alfa.localhost') + '/');
+    const ref4 = await llenarYPagar(d);
+    await d.eval(`window.__wompiCb({ transaction: { status: 'DECLINED', id: 'tx-4' } }); true`);
+    await pagarEnServidor(ref4);
+    await new Promise((r) => setTimeout(r, 5500));
+    comprobar(!(await abierta(d, 'confirmOverlay')), 'tras un rechazo el widget deja de vigilar: no aparece confirmacion');
+    // y una recarga despues de un rechazo no retoma nada (el pedido pendiente se borro; el carrito sigue)
+    await d.ir(URL_N('alfa.localhost') + '/');
+    await d.esperar(`function(){return document.documentElement.classList.contains('rp-listo');}`, 8000, 'recarga tras rechazo');
+    await new Promise((r) => setTimeout(r, 1500));
+    comprobar(!(await abierta(d, 'confirmOverlay')) && !(await abierta(d, 'paymentStatusOverlay')) && (await d.eval(`localStorage.getItem('pedido-pendiente-v2')`)) === null,
+      'recargar tras un rechazo: no dice "estamos confirmando" ni confirma, y el pedido pendiente se borro');
+    comprobar([a, b, c, d, e].every((p) => p.errores.length === 0), 'sin errores de JavaScript en ningun caso', [a, b, c, d, e].flatMap((p) => p.errores).join('|'));
+  });
+
   await escenario('6b. Pestana vieja: el restaurante paso a Basico (sin pasarela) con la pagina abierta; al pagar se esconde "Pagar en linea" y se ofrece WhatsApp, sin reintentar para siempre', async () => {
     const a = await abrir('alfa-basico', URL_N('alfa.localhost') + '/');
     await a.clic('.card[data-id="pizza"] .add-btn');

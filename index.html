@@ -2948,18 +2948,129 @@ function abrirWidgetWompi(pedido, firma){
   checkout.open(function(result){
     manejarResultadoPago(result.transaction, pedido);
   });
+  // El widget a veces se queda en "Pago en verificacion" (sobre todo con Nequi/PSE) aunque el pago ya fue aprobado:
+  // mientras tanto se le pregunta al servidor, que se entera por el webhook de Wompi
+  vigilarPago(pedido);
+}
+
+/* ---- Espera del pago: la verdad es el servidor, no la pantalla del widget ----
+   seguimiento(ref) solo devuelve el pedido cuando YA no esta en 'pendiente_pago' (o sea, cuando el webhook de Wompi lo
+   aprobo). Con eso: (1) se cierra el widget y se muestra la confirmacion apenas el servidor lo sabe; (2) si el cliente
+   recarga la pagina o vuelve de la app del banco, se retoma; (3) nunca se muestra la confirmacion dos veces. */
+const PAGO_VIGILA_MS = 15 * 60 * 1000;   // pasado este tiempo se deja de preguntar (el cliente aun puede usar "Buscar mi pedido")
+const PAGO_CADA_MS = 4000;
+let vigilaPago = null;
+const pagosConfirmados = new Set();
+
+async function pedidoPagadoEnServidor(pedido){
+  const clave = pedido && (pedido.enlace || pedido.referencia);
+  if(!clave) return false;
+  const ctl = (typeof AbortController === "function") ? new AbortController() : null;
+  const corte = ctl ? setTimeout(() => ctl.abort(), 8000) : null;
+  try{
+    const resp = await fetch(SUPABASE_URL_PUBLICO + "/rest/v1/rpc/seguimiento", {
+      method: "POST",
+      headers: {
+        // Llave publishable: NO es JWT, va solo en apikey (nunca como Bearer)
+        "apikey": SUPABASE_KEY_PUBLICA,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ ref: String(clave) }),
+      signal: ctl ? ctl.signal : undefined
+    });
+    if(!resp.ok) return false;
+    const filas = await resp.json();
+    return Array.isArray(filas) && filas.length > 0 && !!filas[0].pagado_en;
+  }catch(e){
+    return false;
+  }finally{
+    if(corte) clearTimeout(corte);
+  }
+}
+
+function dejarDeVigilarPago(){
+  if(vigilaPago){ clearInterval(vigilaPago.timer); vigilaPago = null; }
+}
+
+function vigilarPago(pedido, ms){
+  dejarDeVigilarPago();
+  if(!pedido || !pedido.referencia) return;
+  const v = { referencia: pedido.referencia, ocupado: false, timer: null, fin: Date.now() + (ms || PAGO_VIGILA_MS), pedido: pedido };
+  const mirar = async () => {
+    if(vigilaPago !== v || v.ocupado) return;
+    if(Date.now() > v.fin){ dejarDeVigilarPago(); return; }
+    v.ocupado = true;
+    try{
+      const pagado = await pedidoPagadoEnServidor(pedido);
+      if(pagado && vigilaPago === v) pagoConfirmado(pedido, true);
+    }finally{
+      v.ocupado = false;
+    }
+  };
+  v.timer = setInterval(mirar, PAGO_CADA_MS);
+  v.mirar = mirar;
+  vigilaPago = v;
+}
+
+// Al volver de la app del banco (Nequi, PSE) el navegador estaba en segundo plano: se pregunta de inmediato
+document.addEventListener("visibilitychange", () => {
+  if(!document.hidden && vigilaPago && vigilaPago.mirar) vigilaPago.mirar();
+});
+
+/* Cierra el formulario de Wompi (no tiene una funcion para cerrarlo: se quitan sus capas) */
+function cerrarWidgetWompi(){
+  try{
+    document.querySelectorAll(".waybox-modal, .waybox-backdrop, .waybox-preload-wrapper").forEach(el => el.remove());
+    document.body.style.overflow = "";
+  }catch(e){ /* si Wompi cambia sus capas, la confirmacion igual se muestra encima */ }
+}
+
+function pagoConfirmado(pedido, cerrarWidget){
+  if(!pedido || pedido.confirmado || pagosConfirmados.has(pedido.referencia)) return;
+  pagosConfirmados.add(pedido.referencia);
+  dejarDeVigilarPago();
+  // Queda marcado en el navegador: si recarga o vuelve despues, no se repite la confirmacion (solo se muestra una vez)
+  RP.guardar(PENDING_ORDER_KEY, Object.assign({}, pedido, { confirmado: true }));
+  if(cerrarWidget) cerrarWidgetWompi();
+  statusOverlay.classList.remove("open");
+  mostrarConfirmacion(pedido);
+}
+
+/* Al abrir la pagina: si quedo un pago a medias (recarga, cierre de pestaña), se retoma. El número de la referencia trae
+   la hora (PED-<ms>-...): un pedido de hace mas de 15 minutos se descarta sin avisos. */
+function reanudarPagoPendiente(){
+  const pedido = RP.leer(PENDING_ORDER_KEY);
+  if(!pedido || !pedido.referencia || !Array.isArray(pedido.items)) return;
+  if(pedido.confirmado){ RP.borrar(PENDING_ORDER_KEY); return; }   // ya se le mostro la confirmacion
+  const m = /^PED-(\d{13})-/.exec(String(pedido.referencia));
+  const edad = m ? Date.now() - Number(m[1]) : Infinity;
+  const reciente = edad >= 0 && edad < PAGO_VIGILA_MS;
+  // Un pago a medias de hace mas de 15 minutos ya no se retoma (aunque este pagado: sigue "Buscar mi pedido" y el seguimiento)
+  if(!reciente){ RP.borrar(PENDING_ORDER_KEY); return; }
+  pedidoPagadoEnServidor(pedido).then(pagado => {
+    if(pagado){ pagoConfirmado(pedido, false); return; }
+    // Reciente y sin aprobar todavia: se sigue preguntando lo que falte de los 15 minutos
+    vigilarPago(pedido, PAGO_VIGILA_MS - edad);
+    mostrarEstadoPago("⏳", "Estamos confirmando tu pago", "Si ya pagaste, en unos segundos aparece aquí tu confirmación; no vuelvas a pagar. Si no llegaste a pagar, cierra este aviso y haz tu pedido de nuevo.");
+  });
 }
 
 /* ---- Interpreta el resultado (viene del widget o de la redirección) ---- */
 function manejarResultadoPago(transaction, pedido){
   if(!transaction) return;
+  // Ya confirmado (por el sondeo o antes): un aviso tardio del widget no debe tapar la confirmacion
+  if(pedido && (pedido.confirmado || pagosConfirmados.has(pedido.referencia))) return;
 
   if(transaction.status === "APPROVED"){
-    mostrarConfirmacion(pedido);
+    pagoConfirmado(pedido, false);
   }else if(transaction.status === "PENDING"){
+    // Tambien al volver de PSE con el pago aun pendiente: se sigue preguntando al servidor
+    if(!vigilaPago || vigilaPago.referencia !== pedido.referencia) vigilarPago(pedido);
     mostrarEstadoPago("⏳", "Pago en proceso", "Tu pago está siendo confirmado. Te contactaremos apenas se apruebe. Si tienes dudas, escríbenos por WhatsApp.");
   }else{
     // DECLINED, ERROR, VOIDED: pantalla con el motivo y como seguir
+    dejarDeVigilarPago();
+    RP.borrar(PENDING_ORDER_KEY);   // no hay pago a medias: una recarga no debe decir "estamos confirmando" (el carrito sigue guardado)
     mostrarPagoRechazado(transaction);
   }
 }
@@ -3234,7 +3345,8 @@ function comprobarRegresoDePago(){
   fetch(WOMPI_TRANSACTION_API + encodeURIComponent(transactionId))
     .then(r => r.json())
     .then(json => {
-      if(json && json.data) manejarResultadoPago(json.data, pedidoGuardado);
+      // Solo vale si la transaccion es la de este pedido (un enlace con el id de otra transaccion no debe confirmar nada)
+      if(json && json.data && json.data.reference === pedidoGuardado.referencia) manejarResultadoPago(json.data, pedidoGuardado);
     })
     .catch(err => console.error("No se pudo verificar el pago", err))
     .finally(() => {
@@ -3753,6 +3865,7 @@ function arrancar(datos){
   renderStatusBanner();
   mostrarBannerSeguimiento();
   comprobarRegresoDePago();
+  if(!new URLSearchParams(window.location.search).get("id")) reanudarPagoPendiente();
   consultarEstadoRestaurante();
 
   RP.listo();
