@@ -115,7 +115,12 @@ function copiaDeOpcion(fila) {
 
    Los precios que se devuelven son SIEMPRE los de la base, nunca los
    que mando el navegador. */
-async function validarItems(rid, items) {
+/* 'opciones.ventaYaHecha' SOLO lo usa el mostrador al sincronizar una venta hecha SIN INTERNET (docs seccion 31): el cliente ya
+   pago y se llevo su pedido a los precios que veia el cajero, asi que no se puede rechazar por un precio que cambio ni por algo que
+   se agoto despues. Se cobra y se registra con los precios VIGENTES de la base (nunca los del navegador). Todo lo demas se valida igual
+   (producto y opciones que existen, cantidad, total). Sin esa opcion (el pedido publico, el mostrador en linea) nada cambia. */
+async function validarItems(rid, items, opciones) {
+  const ventaYaHecha = !!(opciones && opciones.ventaYaHecha === true);
   if (!Array.isArray(items) || items.length === 0) {
     return { ok: false, error: "El pedido no tiene productos" };
   }
@@ -133,11 +138,11 @@ async function validarItems(rid, items) {
     console.error("[Precios] No se pudo leer el catalogo:", err.message);
     /* Si no se puede confirmar el precio, NO se cobra. Es preferible
        perder un pedido que cobrarle mal a un cliente. */
-    return { ok: false, error: "No pudimos confirmar los precios en este momento. Intenta de nuevo en unos segundos." };
+    return { ok: false, codigo: 503, error: "No pudimos confirmar los precios en este momento. Intenta de nuevo en unos segundos." };
   }
 
   if (!catalogo.size) {
-    return { ok: false, error: "No pudimos confirmar los precios en este momento. Intenta de nuevo en unos segundos." };
+    return { ok: false, codigo: 503, error: "No pudimos confirmar los precios en este momento. Intenta de nuevo en unos segundos." };
   }
 
   /* -------------------------------------------------------------
@@ -193,7 +198,7 @@ async function validarItems(rid, items) {
          "agotado"           -> el producto se acabo ("se nos acabo")
          "categoria_apagada" -> la categoria esta desactivada ("no esta
                                 disponible por ahora") */
-    if (!producto.disponible) {
+    if (!producto.disponible && !ventaYaHecha) {
       agotados.push({ id, nombre: producto.nombre, motivo: "agotado" });
       continue;
     }
@@ -202,7 +207,7 @@ async function validarItems(rid, items) {
        marcado como disponible. Va en 'agotados' a proposito: es la
        lista que el navegador ya sabe tratar (saca el producto del
        carrito y avisa), asi el cliente no queda atrapado reintentando. */
-    if (producto.categoriaActiva === false) {
+    if (producto.categoriaActiva === false && !ventaYaHecha) {
       agotados.push({
         id,
         nombre: producto.nombre,
@@ -224,7 +229,7 @@ async function validarItems(rid, items) {
        y se le abriria Wompi con otro, justo cuando ya saco la tarjeta. */
     const precioMostrado = Number(item && item.precio);
 
-    if (Number.isFinite(precioMostrado) && precioMostrado !== producto.precio) {
+    if (!ventaYaHecha && Number.isFinite(precioMostrado) && precioMostrado !== producto.precio) {
       preciosCambiados.push({
         id,
         nombre: producto.nombre,

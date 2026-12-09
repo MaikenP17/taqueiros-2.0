@@ -29,6 +29,30 @@ const { restauranteFresco, exigirServicio, exigirModulo } = require("./_restaura
    clave que ya usa un pedido de OTRO restaurante o de otra persona responde 409 sin revelar nada.
 ============================================================= */
 
+/* VENTAS HECHAS SIN INTERNET (docs seccion 31). El panel guarda la venta en el equipo, imprime el ticket y la manda cuando vuelve la
+   conexion con { offline: { vendidoEn, refLocal } }. Solo lo honra para el dueno o cajero activo (arriba) y lo que cambia es:
+     * la hora de la venta (creado_en/pagado_en) es la que dice el equipo, acotada: nunca en el futuro y no mas de 48 h atras
+       (fuera de eso se usa la hora de ahora), para que cuente en el dia correcto del cierre de caja;
+     * se acepta aunque un precio haya cambiado o el producto se haya agotado desde entonces (validarItems con ventaYaHecha): el
+       total sigue siendo el del servidor y, si no coincide con lo que cobro el cajero, queda escrito en la nota para que el dueno lo vea;
+     * entra como 'entregado' y con el aviso "[Venta sin internet S07]": la cocina ya trabajo con el ticket impreso en el local,
+       asi que no pasa por el tablero, no suena, no se vuelve a imprimir y cuenta en el cierre de caja como cualquier otra.
+   La idempotencia es la de siempre (misma clave = mismo pedido). */
+const OFFLINE_MAX_ANTIGUEDAD_MS = 48 * 60 * 60 * 1000;
+const REF_LOCAL = /^S[0-9]{1,4}$/;
+
+function leerOffline(cuerpo, ahora) {
+  const o = cuerpo ? cuerpo.offline : undefined;
+  if (o === undefined || o === null) return null;
+  if (typeof o !== "object" || Array.isArray(o)) return { error: "Datos de venta sin internet inválidos" };
+  const refLocal = typeof o.refLocal === "string" ? o.refLocal.trim() : "";
+  if (!REF_LOCAL.test(refLocal)) return { error: "Datos de venta sin internet inválidos" };
+  const t = typeof o.vendidoEn === "string" ? Date.parse(o.vendidoEn) : NaN;
+  if (!Number.isFinite(t)) return { error: "Datos de venta sin internet inválidos" };
+  const valida = t <= ahora && ahora - t <= OFFLINE_MAX_ANTIGUEDAD_MS;
+  return { refLocal, vendidoEn: new Date(valida ? t : ahora).toISOString(), horaDelEquipoValida: valida };
+}
+
 const FORMAS_DE_PAGO = ["efectivo", "transferencia", "datafono"];
 const TIPOS_MOSTRADOR = ["local", "llevar"];
 const MAX_LINEAS = 100;
@@ -119,11 +143,18 @@ async function manejarMostrador(req, res, restauranteCache) {
     }
     const indicaciones = limpiar(datos.indicaciones, 400, true);
 
+    const ahora = Date.now();
+    const offline = leerOffline(req.body, ahora);
+    if (offline && offline.error) {
+      res.status(400).json({ error: offline.error });
+      return;
+    }
+
     if (Array.isArray(items) && items.length > MAX_LINEAS) {
       res.status(400).json({ error: "El pedido tiene demasiados productos" });
       return;
     }
-    const revision = await validarItems(restaurante.id, items);
+    const revision = await validarItems(restaurante.id, items, offline ? { ventaYaHecha: true } : undefined);
     if (!revision.ok) {
       res.status(revision.codigo || 409).json({
         error: revision.error || null,
@@ -138,7 +169,15 @@ async function manejarMostrador(req, res, restauranteCache) {
     // El cajero cobra lo que VE en pantalla: si el total real (precios de los extras incluidos, que el menu cacheado puede traer
     // viejos) ya no es ese, no se registra nada y se le dice el total real para que lo confirme con el cliente (revision Opus, M3).
     const mostrado = req.body ? req.body.totalMostrado : undefined;
-    if (mostrado !== undefined && mostrado !== null && Number(mostrado) !== subtotal) {
+    let notaOffline = "";
+    if (offline) {
+      // Venta ya cobrada: no se rechaza por un total distinto; se deja dicho para que el dueno lo vea
+      notaOffline = "[Venta sin internet " + offline.refLocal + "]";
+      if (mostrado !== undefined && mostrado !== null && Number.isFinite(Number(mostrado)) && Number(mostrado) !== subtotal) {
+        notaOffline += " [cobrado " + Math.round(Number(mostrado)) + ", hoy el menú suma " + subtotal + "]";
+      }
+      if (!offline.horaDelEquipoValida) notaOffline += " [hora del equipo fuera de rango: registrada al sincronizar]";
+    } else if (mostrado !== undefined && mostrado !== null && Number(mostrado) !== subtotal) {
       res.status(409).json({ error: "El total cambió", totalReal: subtotal });
       return;
     }
@@ -152,20 +191,22 @@ async function manejarMostrador(req, res, restauranteCache) {
     try {
       guardado = await insertarPedido(restaurante.id, {
         referencia,
-        estado: "nuevo",
+        estado: offline ? "entregado" : "nuevo",
         cliente_nombre: nombre,
         cliente_telefono: telefono,
         cliente_email: null,
         tipo_pedido: tipoPedido,
         direccion: null,
         barrio: null,
-        indicaciones: indicaciones || null,
+        indicaciones: Array.from(notaOffline ? (notaOffline + (indicaciones ? " " + indicaciones : "")) : (indicaciones || "")).slice(0, 600).join("") || null,
         items: revision.items,
         subtotal,
         costo_domicilio: 0,
         total: subtotal,
         estado_pago: "aprobado",
-        pagado_en: new Date().toISOString(),
+        pagado_en: offline ? offline.vendidoEn : new Date(ahora).toISOString(),
+        // La hora de la venta cuenta para el dia del cierre de caja; sin internet es la del equipo (acotada arriba)
+        ...(offline ? { creado_en: offline.vendidoEn } : {}),
         origen: "mostrador",
         pago_local: pago,
         creado_por: usuario.id

@@ -307,6 +307,27 @@ m('horario: un horario que cruza la medianoche cierra al instante', '_horario.js
 m('horario: la hora de corte es siempre 05:00', '_horario.js', 'const horaCorte = String(config.hora_corte_jornada || restaurante.hora_corte_jornada || "05:00").slice(0, 5);', 'const horaCorte = "05:00";');
 m('horario: el interruptor de cerrado temporal se ignora', '_horario.js', 'if (config.cerrado_temporal) {', 'if (false) {');
 
+// Ventas de mostrador hechas SIN INTERNET (docs seccion 31)
+m('sin internet: un dato offline que no es objeto no se rechaza', '_mostrador.js', 'if (typeof o !== "object" || Array.isArray(o)) return', 'if (false) return', { equivalente: 'un texto, un numero o una lista no tienen refLocal ni vendidoEn: la validacion del numero provisional (S + 1 a 4 cifras) los rechaza igual; la comprobacion de tipo es defensa en capas' });
+m('sin internet: el numero provisional puede ser cualquier texto', '_mostrador.js', 'const REF_LOCAL = /^S[0-9]{1,4}$/;', 'const REF_LOCAL = /^.*$/;');
+m('sin internet: una hora ilegible no se rechaza', '_mostrador.js', 'if (!Number.isFinite(t)) return', 'if (false) return');
+m('sin internet: se acepta una hora en el futuro', '_mostrador.js', 'const valida = t <= ahora && ahora - t <= OFFLINE_MAX_ANTIGUEDAD_MS;', 'const valida = ahora - t <= OFFLINE_MAX_ANTIGUEDAD_MS;');
+m('sin internet: se acepta una hora de hace mas de 48 h', '_mostrador.js', 'const valida = t <= ahora && ahora - t <= OFFLINE_MAX_ANTIGUEDAD_MS;', 'const valida = t <= ahora;');
+m('sin internet: los datos mal formados no dan 400', '_mostrador.js', 'if (offline && offline.error) {', 'if (false) {');
+m('sin internet: la venta entra como nueva (la cocina la volveria a preparar)', '_mostrador.js', 'estado: offline ? "entregado" : "nuevo",', 'estado: "nuevo",');
+m('sin internet: la hora de creacion es la de la sincronizacion', '_mostrador.js', '...(offline ? { creado_en: offline.vendidoEn } : {}),', '');
+m('sin internet: la hora de pago es la de la sincronizacion', '_mostrador.js', 'pagado_en: offline ? offline.vendidoEn : new Date(ahora).toISOString(),', 'pagado_en: new Date(ahora).toISOString(),');
+m('sin internet: la nota no lleva el numero provisional', '_mostrador.js', 'notaOffline = "[Venta sin internet " + offline.refLocal + "]";', 'notaOffline = "";');
+m('sin internet: no se anota la diferencia de total', '_mostrador.js', 'notaOffline += " [cobrado " + Math.round(Number(mostrado)) + ", hoy el menú suma " + subtotal + "]";', ';');
+m('sin internet: no se anota la hora fuera de rango', '_mostrador.js', 'if (!offline.horaDelEquipoValida) notaOffline +=', 'if (false) notaOffline +=');
+m('sin internet: un total distinto sigue rechazando la venta ya cobrada', '_mostrador.js', '    if (offline) {\n      // Venta ya cobrada', '    if (false) {\n      // Venta ya cobrada');
+m('sin internet: toda venta (tambien la en linea) acepta precios cambiados y agotados', '_mostrador.js', 'offline ? { ventaYaHecha: true } : undefined', '{ ventaYaHecha: true }');
+m('sin internet: un agotado rechaza la venta ya hecha', '_precios.js', 'if (!producto.disponible && !ventaYaHecha) {', 'if (!producto.disponible) {');
+m('sin internet: una categoria apagada rechaza la venta ya hecha', '_precios.js', 'if (producto.categoriaActiva === false && !ventaYaHecha) {', 'if (producto.categoriaActiva === false) {');
+m('sin internet: un precio cambiado rechaza la venta ya hecha', '_precios.js', 'if (!ventaYaHecha && Number.isFinite(precioMostrado) && precioMostrado !== producto.precio) {', 'if (Number.isFinite(precioMostrado) && precioMostrado !== producto.precio) {');
+m('sin internet: el pedido publico tambien acepta precios cambiados', '_precios.js', 'const ventaYaHecha = !!(opciones && opciones.ventaYaHecha === true);', 'const ventaYaHecha = true;');
+m('sin internet: la nota offline se guarda sin limite de largo', '_mostrador.js', '.slice(0, 600).join("") || null', ' || null', { equivalente: 'la columna indicaciones no tiene tope en la base y las indicaciones del cajero ya llegan limitadas (limpiar texto): solo seria un riesgo si alguna vez se acepta texto largo' });
+
 // ---- ejecucion ----------------------------------------------------------------------------------------------
 const arg = (n) => (process.argv.find((a) => a.startsWith(`--${n}=`)) || '').split('=').slice(1).join('=');
 const solo = arg('solo');

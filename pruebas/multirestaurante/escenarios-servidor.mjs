@@ -2142,6 +2142,82 @@ export async function correrEscenarios(opts) {
         const p = r.status === 200 ? await pedidoDe(A, r.cuerpo.referencia) : null;
         return es(r.status === 200 && p && p.origen === 'web' && p.pago_local === null && p.creado_por === null && p.estado === 'pendiente_pago' && p.estado_pago === 'pendiente', `${r.status} ${JSON.stringify(p)}`);
       });
+      /* ---- ventas hechas SIN INTERNET (docs seccion 31): el panel las guarda, imprime el ticket y las manda al volver la conexion ---- */
+      const haceHoras = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+      const filaMos = async (clave) => (await leer('pedidos', `restaurante_id=eq.${A.id}&referencia=eq.MOS-${clave}&select=*`))[0];
+      await T('MOSTRADOR sin internet: la venta entra como entregada, con la hora del equipo, el aviso en la nota y total del servidor; la misma clave no se duplica', async () => {
+        const clave = nuevaClave();
+        const r = await mostrador(hA, duenoA.token, { clave, offline: { vendidoEn: haceHoras(3), refLocal: 'S07' }, cliente: { tipoPedido: 'local', indicaciones: 'sin servilleta' } });
+        const p = r.status === 200 ? await filaMos(clave) : null;
+        const otra = await mostrador(hA, duenoA.token, { clave, offline: { vendidoEn: haceHoras(3), refLocal: 'S07' } });
+        const t = p ? Date.parse(p.creado_en) : 0;
+        return es(r.status === 200 && p && p.estado === 'entregado' && p.estado_pago === 'aprobado' && p.origen === 'mostrador' && p.creado_por === duenoA.id
+          && Math.abs(t - (Date.now() - 3 * 3600e3)) < 5000 && Math.abs(Date.parse(p.pagado_en) - t) < 1500 && p.total === 20000
+          && p.indicaciones === '[Venta sin internet S07] sin servilleta' && otra.status === 200 && otra.cuerpo.yaRegistrado === true && otra.cuerpo.referencia === 'MOS-' + clave,
+          `${r.status} ${JSON.stringify(p)} otra:${otra.status}`);
+      });
+      await T('MOSTRADOR sin internet: un precio que cambio o un producto agotado desde la venta NO la rechaza (se cobra con el precio vigente y queda escrito); sin la marca, el mismo pedido sigue rechazandose', async () => {
+        const c1 = nuevaClave(), c2 = nuevaClave();
+        const viejoPrecio = { totalMostrado: 12000, items: [{ id: 'taco', cantidad: 2, precio: 6000 }] };
+        const sinMarca = await mostrador(hA, duenoA.token, viejoPrecio);
+        const conMarca = await mostrador(hA, duenoA.token, Object.assign({ clave: c1, offline: { vendidoEn: haceHoras(1), refLocal: 'S08' } }, viejoPrecio));
+        const p1 = conMarca.status === 200 ? await filaMos(c1) : null;
+        await parchear('productos', `restaurante_id=eq.${A.id}&id=eq.taco`, { disponible: false }); R.invalidarCache();
+        let agotadoSin, agotadoCon, p2;
+        try {
+          agotadoSin = await mostrador(hA, duenoA.token);
+          agotadoCon = await mostrador(hA, duenoA.token, { clave: c2, offline: { vendidoEn: haceHoras(1), refLocal: 'S09' } });
+          p2 = agotadoCon.status === 200 ? await filaMos(c2) : null;
+        } finally { await parchear('productos', `restaurante_id=eq.${A.id}&id=eq.taco`, { disponible: true }); R.invalidarCache(); }
+        const catTaco = (await leer('productos', `restaurante_id=eq.${A.id}&id=eq.taco&select=categoria`))[0].categoria;
+        const c3 = nuevaClave(); let catSin, catCon, p3;
+        await parchear('categorias', `restaurante_id=eq.${A.id}&id=eq.${catTaco}`, { activa: false }); R.invalidarCache();
+        try {
+          catSin = await mostrador(hA, duenoA.token);
+          catCon = await mostrador(hA, duenoA.token, { clave: c3, offline: { vendidoEn: haceHoras(1), refLocal: 'S13' } });
+          p3 = catCon.status === 200 ? await filaMos(c3) : null;
+        } finally { await parchear('categorias', `restaurante_id=eq.${A.id}&id=eq.${catTaco}`, { activa: true }); R.invalidarCache(); }
+        return es(catSin.status === 409 && catCon.status === 200 && p3 && p3.total === 20000 && sinMarca.status === 409 && conMarca.status === 200 && p1 && p1.total === 20000 && p1.indicaciones.includes('[cobrado 12000, hoy el menú suma 20000]')
+          && agotadoSin.status === 409 && agotadoCon.status === 200 && p2 && p2.total === 20000,
+          `${sinMarca.status} ${conMarca.status} ${p1 && p1.indicaciones} ${agotadoSin.status} ${agotadoCon.status}`);
+      });
+      await T('MOSTRADOR sin internet: hora en el futuro o de hace mas de 48 h se reemplaza por la de ahora (con aviso); datos mal formados: 400 y no se guarda nada', async () => {
+        const antes = await contarPedidos(A);
+        const futura = nuevaClave(), vieja = nuevaClave();
+        const a = await mostrador(hA, duenoA.token, { clave: futura, offline: { vendidoEn: new Date(Date.now() + 3 * 3600e3).toISOString(), refLocal: 'S10' } });
+        const b = await mostrador(hA, duenoA.token, { clave: vieja, offline: { vendidoEn: haceHoras(72), refLocal: 'S11' } });
+        const pa = a.status === 200 ? await filaMos(futura) : null, pb = b.status === 200 ? await filaMos(vieja) : null;
+        const ok = (p) => p && Math.abs(Date.parse(p.creado_en) - Date.now()) < 8000 && p.indicaciones.includes('[hora del equipo fuera de rango');
+        const mal = [];
+        for (const o of ['texto', [], 7, { vendidoEn: haceHoras(1) }, { refLocal: 'S1' }, { vendidoEn: 'basura', refLocal: 'S12' }, { vendidoEn: haceHoras(1), refLocal: 'S12345' },
+          { vendidoEn: haceHoras(1), refLocal: 's12' }, { vendidoEn: haceHoras(1), refLocal: 'S1x' }, { vendidoEn: 12345, refLocal: 'S12' }]) {
+          const r = await mostrador(hA, duenoA.token, { offline: o });
+          if (r.status !== 400) mal.push(JSON.stringify(o) + '->' + r.status);
+        }
+        return es(ok(pa) && ok(pb) && mal.length === 0 && (await contarPedidos(A)) === antes + 2, `${ok(pa)} ${ok(pb)} ${mal.join('|')}`);
+      });
+      await T('MOSTRADOR sin internet: no da poderes nuevos (cocina 403, sin sesion 401, producto inexistente 409 sin guardar, la clave de otro restaurante 409) y el cuerpo no puede fijar estado ni hora', async () => {
+        const antes = await contarPedidos(A);
+        const off = () => ({ offline: { vendidoEn: haceHoras(1), refLocal: 'S20' } });
+        const cocina = await mostrador(hA, cocinaA.token, off());
+        const sin = await mostrador(hA, null, off());
+        const fantasma = await mostrador(hA, duenoA.token, Object.assign(off(), { items: [{ id: 'no-existe', cantidad: 1, precio: 1000 }] }));
+        const c = nuevaClave();
+        const propia = await mostrador(hA, duenoA.token, { clave: c });
+        const ajena = await mostrador(hB, duenoB.token, Object.assign(off(), { clave: c, items: [{ id: 'taco', cantidad: 1 }] }));
+        const cA = nuevaClave();
+        const fija = await mostrador(hA, duenoA.token, { clave: cA, estado: 'entregado', creado_en: '2020-01-01T00:00:00Z', pagado_en: '2020-01-01T00:00:00Z' });
+        const pf = fija.status === 200 ? await filaMos(cA) : null;
+        const publicoAntes = await contarPedidos(A);
+        const publico = await crearPedidoEn(hA, A, [{ id: 'taco', cantidad: 1, precio: 10000 }], undefined, { modo: undefined });
+        const cuerpoMarcado = Object.assign({}, cuerpoPedido([{ id: 'taco', cantidad: 1, precio: 10000 }]), { offline: { vendidoEn: haceHoras(1), refLocal: 'S99' } });
+        const publicoMarcado = await invocar(M.crear, { metodo: 'POST', host: hA, ruta: '/api/crear-pedido', cuerpo: cuerpoMarcado });
+        const pubFila = publicoMarcado.status === 200 ? await pedidoDe(A, publicoMarcado.cuerpo.referencia) : null;
+        return es(pubFila && pubFila.estado === 'pendiente_pago' && pubFila.origen === 'web' && !/sin internet/.test(pubFila.indicaciones || '') && (await contarPedidos(A)) === publicoAntes + 2 && publico.status === 200
+          && cocina.status === 403 && sin.status === 401 && fantasma.status === 409 && (fantasma.cuerpo.desconocidos || []).length === 1 && propia.status === 200 && ajena.status === 409
+          && pf && pf.estado === 'nuevo' && Date.parse(pf.creado_en) > Date.now() - 60000 && (await contarPedidos(A)) === antes + 4,
+          `${cocina.status} ${sin.status} ${fantasma.status} ${propia.status} ${ajena.status} ${pf && pf.estado} pub:${publicoMarcado.status} ${JSON.stringify(publicoMarcado.cuerpo).slice(0,150)} ${pubFila && pubFila.estado}`);
+      });
       await T('MOSTRADOR: un usuario con sesion NO puede insertar pedidos directo en la base (R5) ni cambiar nada que no sea el estado (R6); el estado SI', async () => {
         const base = { apikey: llavePublicable || llaveServicio, Authorization: 'Bearer ' + duenoA.token, 'Content-Type': 'application/json', Prefer: 'return=representation' };
         const pedido = primera.p.id;
