@@ -568,6 +568,27 @@
   }
   .aviso-vigencia[hidden]{display:none;}
   .aviso-vigencia.grave{background:rgba(var(--rojo-brillo-rgb),.16); border-bottom-color:rgba(var(--rojo-brillo-rgb),.55); color:#ffb4ab;}
+  /* ---------- AVISO: SIN INTERNET Y VENTAS GUARDADAS ---------- */
+  .aviso-sin-internet{
+    display:flex; align-items:center; justify-content:center; gap:.7rem; flex-wrap:wrap;
+    padding:.6rem 1.2rem; text-align:center;
+    background:rgba(var(--mostaza-rgb),.16); border-bottom:1px solid rgba(var(--mostaza-rgb),.5);
+    color:var(--mostaza); font-size:.82rem; font-weight:700; line-height:1.45;
+  }
+  .aviso-sin-internet[hidden]{display:none;}
+  .aviso-sin-internet.grave{background:rgba(var(--rojo-brillo-rgb),.16); border-bottom-color:rgba(var(--rojo-brillo-rgb),.55); color:#ffb4ab;}
+  .aviso-sin-internet button{background:var(--mostaza); color:var(--carbon); padding:.4rem .85rem; border-radius:999px; font-weight:800; font-size:.76rem;}
+  .venta-offline{border:1px solid var(--borde); border-radius:12px; padding:.7rem .8rem; margin-bottom:.6rem; background:var(--carbon);}
+  .venta-offline.problema{border-color:rgba(var(--rojo-brillo-rgb),.6);}
+  .venta-offline-cab{display:flex; justify-content:space-between; gap:.6rem; font-size:.86rem; flex-wrap:wrap;}
+  .venta-offline-cab span{font-size:.74rem; color:var(--mostaza); font-weight:800;}
+  .venta-offline.problema .venta-offline-cab span{color:#ffb4ab;}
+  .venta-offline-det{font-size:.78rem; color:var(--texto-secundario); margin:.25rem 0;}
+  .venta-offline-error{font-size:.78rem; color:#ffb4ab; margin:.3rem 0; font-weight:700;}
+  .venta-offline-acc{display:flex; gap:.4rem; flex-wrap:wrap; align-items:center; margin-top:.4rem;}
+  .venta-offline-acc button{background:rgba(var(--crema-rgb),.1); color:inherit; padding:.4rem .8rem; border-radius:999px; font-weight:800; font-size:.76rem;}
+  .venta-offline-acc button.peligro{background:rgba(var(--rojo-brillo-rgb),.25); color:#ffb4ab;}
+  .venta-offline-acc small{font-size:.72rem; color:var(--texto-secundario);}
   .aviso-impresion .fila-aviso{display:flex; align-items:center; gap:.7rem; flex-wrap:wrap;}
   .aviso-impresion .fila-aviso.error{color:#ffb4ab;}
   .aviso-impresion button{
@@ -810,6 +831,9 @@
             aria-expanded="false" aria-controls="avisoWhatsappDetalle">⚠️</button>
   </header>
 
+  <!-- Sin internet / ventas de mostrador guardadas en este equipo (docs seccion 31) -->
+  <div class="aviso-sin-internet" id="avisoSinInternet" role="status" hidden></div>
+
   <!-- Detalle del aviso de WhatsApp: se abre al tocar el icono ⚠️ -->
   <div class="wsp-detalle" id="avisoWhatsappDetalle" role="status" hidden></div>
 
@@ -866,6 +890,15 @@
   </div>
 </div>
 
+<div class="modal-fondo" id="modalVentasSinInternet">
+  <div class="modal-horarios" role="dialog" aria-modal="true" aria-label="Ventas guardadas sin internet">
+    <h2>📴 Ventas guardadas sin internet</h2>
+    <p class="ayuda">Son ventas de mostrador que se cobraron sin conexión. Se envían solas cuando vuelve el internet y desaparecen de esta lista al quedar registradas. Cada una trae el número provisional (S07) que salió en su ticket.</p>
+    <div id="ventasSinInternetLista"></div>
+    <button class="btn-prueba" id="ventasSinInternetCerrar" type="button">Cerrar</button>
+  </div>
+</div>
+
 <div class="modal-fondo" id="modalImpresion">
   <div class="modal-horarios" role="dialog" aria-modal="true" aria-label="Impresion de comandas">
     <h2>Impresión de comandas</h2>
@@ -917,8 +950,9 @@
 <script src="datos-restaurante.js?v=1"></script>
 <script src="horario-regla.js?v=1"></script>
 <script src="opciones-texto.js?v=1"></script>
-<script src="ticket-comanda.js?v=6"></script>
-<script src="panel-mostrador.js?v=1"></script>
+<script src="ticket-comanda.js?v=7"></script>
+<script src="panel-offline.js?v=1"></script>
+<script src="panel-mostrador.js?v=2"></script>
 <script>
 /* =========================================================
    CONFIGURACIÓN DE SUPABASE
@@ -1105,7 +1139,7 @@ function avisar(mensaje, esError){
 const MENU_LATERAL = [
   { id:"menuMostrador",   icono:"➕", texto:"Pedido en mostrador", soloRol:"dueno cajero",
     titulo:"Digitar un pedido de un cliente que está en el local y cobrarlo (efectivo, transferencia o datáfono)",
-    alElegir: () => { if(window.PanelMostrador) window.PanelMostrador.abrir({ db, rid: RID, avisar, alRegistrar: cargarPedidos }); } },
+    alElegir: () => { if(window.PanelMostrador) window.PanelMostrador.abrir({ db, rid: RID, avisar, alRegistrar: cargarPedidos, offline: window.PanelOffline && colaOffline() ? SIN_INTERNET_CTX : undefined }); } },
   { id:"menuHistorial",  icono:"📊", texto:"Historial",
     href:"historial.html", titulo:"Pedidos anteriores y resumen del día" },
   { id:"menuProductos",  icono:"🍽️", texto:"Menú",
@@ -1303,6 +1337,7 @@ loginForm.addEventListener("submit", async (e) => {
    Lo unico que se pierde es la visibilidad. */
 document.getElementById("logoutBtn").addEventListener("click", async () => {
   if(!confirm("¿Cerrar sesión?\n\nEl panel dejará de mostrar los pedidos hasta que alguien vuelva a entrar. Los pedidos seguirán llegando y quedarán guardados.")) return;
+  olvidarAccesoSinConexion();   // sin red signOut() falla y no avisa: el registro de "este equipo ya entro" se borra primero
   await db.auth.signOut();
   location.reload();
 });
@@ -1335,7 +1370,20 @@ async function entrarAlPanel(){
   /* ANTES de pedir un solo dato: este usuario tiene que ser miembro activo de ESTE restaurante.
      Si no lo es: mensaje claro, se cierra la sesion de este navegador y no se muestra nada.
      Si no se pudo saber (sin red), se reintenta solo en vez de rendirse. */
-  const acceso = await PR.verificarAccesoPersistente(db, () => textoVerificando(PR.MENSAJE_ERROR));
+  /* Sin internet (o internet que no contesta) pero este equipo ya habia entrado antes con este usuario: el panel abre para poder seguir
+     cobrando ventas de mostrador (docs seccion 31). Si no hay registro de un ingreso anterior, se sigue esperando como siempre. */
+  const intentarAcceso = () => Promise.race([PR.verificarAcceso(db), new Promise(ok => setTimeout(() => ok({ ok:false, motivo:"error" }), 5000))]);
+  let acceso = await intentarAcceso();
+  let fallosAcceso = 0;
+  while(!acceso.ok && acceso.motivo === "error"){
+    fallosAcceso++;
+    /* Con el navegador diciendo que no hay red se abre de una; si solo fallo una vez (un parpadeo de la base) se reintenta primero como
+       siempre, y si vuelve a fallar se abre sin internet. */
+    if((navigator.onLine === false || fallosAcceso >= 2) && entrarSinConexion()) return;
+    textoVerificando(PR.MENSAJE_ERROR);
+    await new Promise(ok => setTimeout(ok, 8000));   // igual que PR.verificarAccesoPersistente: reintenta cada 8 s
+    acceso = await intentarAcceso();
+  }
   if(!acceso.ok){
     panelIniciado = false;
     if(acceso.motivo === "sin_acceso"){
@@ -1347,6 +1395,7 @@ async function entrarAlPanel(){
     return;
   }
   PR.mostrarRol(acceso.rol);
+  guardarAccesoSinConexion(acceso);
   if(!vigilandoAcceso){ vigilandoAcceso = true; PR.vigilarAcceso(db, alPerderAcceso); }
 
   loginScreen.classList.add("hidden");
@@ -1367,6 +1416,8 @@ async function entrarAlPanel(){
   await cargarPedidos();
   suscribirse();
   pedirPantallaEncendida();
+  iniciarVentasSinInternet();
+  precalentarMenuMostrador();
 }
 
 /* Se decide ANTES de mostrar nada: o entra directo, o pide la
@@ -1375,8 +1426,15 @@ async function entrarAlPanel(){
    Arranca cuando ya se sabe de que restaurante es la pagina (ver alListo al final). */
 async function comprobarSesion(){
   try{
-    const { data, error } = await db.auth.getSession();
+    // Sin red desde el arranque: se abre con lo guardado en este equipo (si ya habia entrado antes)
+    if(navigator.onLine === false && entrarSinConexion()) return;
 
+    const pidiendo = db.auth.getSession();
+    const respuesta = await Promise.race([pidiendo, new Promise(ok => setTimeout(() => ok(null), 8000))]);
+    if(respuesta === null && entrarSinConexion()) return;   // "hay wifi" pero no contesta nadie
+    const { data, error } = respuesta === null ? await pidiendo : respuesta;
+
+    if(error && entrarSinConexion()) return;
     if(error){
       console.warn("[Sesion] getSession fallo:", error.message);
       mostrarLogin("No pudimos verificar la sesión. Inicia sesión de nuevo.");
@@ -1411,6 +1469,7 @@ db.auth.onAuthStateChange((evento, sesion) => {
   }
 
   if(evento === "SIGNED_OUT" || (!sesion && evento === "USER_UPDATED")){
+    olvidarAccesoSinConexion();
     // Se borra de pantalla todo dato de clientes
     pedidos = [];
     panelIniciado = false;
@@ -2846,6 +2905,16 @@ async function ejecutarTrabajo(t){
     return true;
   }
 
+  if(t.tipo === "local"){
+    // Ticket de una venta de mostrador hecha SIN INTERNET: no se reclama nada en la base (el pedido aun no existe alla)
+    const p = t.pedido;
+    await esperarPestanaVisible();
+    await TicketComanda.imprimir(p, { sinInternet: true });
+    ultimaImpresion = { numero: numeroPedido(p) + " (sin internet)", hora: new Date() };
+    errorImpresion = "";
+    return true;
+  }
+
   if(t.tipo === "prueba"){
     await esperarPestanaVisible();
     await TicketComanda.imprimir(TicketComanda.pedidoDePrueba(), { prueba: true });
@@ -2912,6 +2981,317 @@ function imprimirPendientes(){
 function reimprimirPedido(p){
   avisar("🖨️ Reimprimiendo " + numeroPedido(p));
   encolarImpresion(p, "reimpresion");
+}
+
+/* =========================================================
+   VENTAS SIN INTERNET  (docs seccion 31; la logica esta en panel-offline.js y panel-mostrador.js)
+
+   Si se cae la conexion, «Pedido en mostrador» sigue cobrando: la venta se guarda en ESTE equipo, imprime su ticket
+   ("VENTA SIN INTERNET", numero provisional S07) y se manda sola cuando vuelve la red. Aqui estan: el aviso de arriba, la lista de
+   ventas guardadas (con reimpresion, reintento y descarte) y el envio automatico.
+========================================================= */
+let colaSinInternet = null;
+function colaOffline(){
+  if(!colaSinInternet && RID) colaSinInternet = PanelOffline.crearCola(window.localStorage, RID);
+  return colaSinInternet;
+}
+let ventasDetenida = null;      // por que se detuvo el ultimo envio: "sin_red" | "sin_sesion" | "servidor" | null
+let sinInternetModoCompleto = false;
+
+function pesosCorto(n){ return "$" + (Number(n) || 0).toLocaleString("es-CO"); }
+function horaDeVenta(iso){
+  try{ return new Date(iso).toLocaleTimeString("es-CO", { hour:"2-digit", minute:"2-digit", timeZone:"America/Bogota" }); }
+  catch(e){ return ""; }
+}
+
+function pintarSinInternet(){
+  const caja = document.getElementById("avisoSinInternet");
+  const cola = colaOffline();
+  if(!caja || !cola) return;
+  const pend = cola.pendientes(), prob = cola.problemas();
+  const sinRed = navigator.onLine === false;
+  if(!sinRed && !pend.length && !prob.length && !sinInternetModoCompleto){
+    caja.hidden = true; caja.textContent = ""; caja.classList.remove("grave");
+    return;
+  }
+  caja.hidden = false; caja.textContent = "";
+  caja.classList.toggle("grave", prob.length > 0);
+
+  const texto = document.createElement("span");
+  if(prob.length){
+    texto.textContent = "⚠️ " + prob.length + (prob.length === 1 ? " venta hecha sin internet NO se pudo registrar" : " ventas hechas sin internet NO se pudieron registrar")
+      + (pend.length ? " · " + pend.length + " más esperan envío" : "") + ". Ábrelas para ver el motivo.";
+  }else if(sinRed || sinInternetModoCompleto){
+    texto.textContent = "📴 Sin internet. Puedes seguir cobrando en «Pedido en mostrador»: las ventas se guardan en este equipo, se imprimen y se envían solas al volver la conexión."
+      + (sinInternetModoCompleto ? " Los pedidos de la página aparecerán cuando vuelva." : "")
+      + (pend.length ? " Guardadas: " + pend.length + "." : "");
+  }else{
+    texto.textContent = "⏳ " + pend.length + (pend.length === 1 ? " venta hecha sin internet por enviar" : " ventas hechas sin internet por enviar")
+      + (ventasDetenida === "sin_sesion" ? ". Inicia sesión de nuevo para enviarlas."
+        : ventasDetenida === "servidor" ? ". El servidor no responde: se reintenta solo." : ". Enviando…");
+  }
+  caja.appendChild(texto);
+
+  if(cola.cuantas()){
+    const ver = document.createElement("button");
+    ver.type = "button"; ver.textContent = "Ver ventas guardadas";
+    ver.addEventListener("click", abrirVentasSinInternet);
+    caja.appendChild(ver);
+  }
+  if(pend.length && !sinRed){
+    const enviar = document.createElement("button");
+    enviar.type = "button"; enviar.textContent = "Enviar ahora";
+    enviar.addEventListener("click", () => sincronizarVentasSinInternet("manual"));
+    caja.appendChild(enviar);
+  }
+}
+
+async function tokenDeSesion(){
+  try{
+    const s = await db.auth.getSession();
+    return s && s.data && s.data.session ? s.data.session.access_token : "";
+  }catch(e){ return ""; }
+}
+
+async function sincronizarVentasSinInternet(motivo){
+  const cola = colaOffline();
+  if(!cola || !cola.pendientes().length){ pintarSinInternet(); return; }
+  // Solo dueno o cajero pueden registrar ventas: con otro rol (o sin saberlo todavia) no se intenta, para no marcar como problema una venta buena
+  if(PR.rol !== "dueno" && PR.rol !== "cajero"){ pintarSinInternet(); return; }
+  if(navigator.locks && typeof navigator.locks.request === "function"){
+    // Una sola pestana envia a la vez (si dos lo hicieran, el servidor igual no duplica: misma clave = mismo pedido)
+    await navigator.locks.request("ventas-sin-internet:" + RID, { ifAvailable:true }, async (candado) => { if(candado) await enviarVentasSinInternet(); });
+  }else{
+    await enviarVentasSinInternet();
+  }
+}
+
+async function enviarVentasSinInternet(){
+  const cola = colaOffline();
+  const r = await PanelOffline.sincronizar({
+    cola,
+    obtenerToken: tokenDeSesion,
+    fetch: (u, o) => {
+      // Un servidor que no contesta no deja el envio colgado: se corta a los 20 s y se reintenta luego (la misma clave no duplica)
+      const ctl = new AbortController(); const corte = setTimeout(() => ctl.abort(), 20000);
+      return fetch(u, Object.assign({ signal: ctl.signal }, o)).finally(() => clearTimeout(corte));
+    },
+    url: "/api/crear-pedido",
+    mensajeDeError: (estado, cuerpo) => window.PanelMostrador.mensajeDeError(estado, cuerpo),
+    puedeEnviar: (v) => !v.usuario || v.usuario === usuarioDeLaSesionGuardada(),
+    pausaMs: 3500,
+    alResultado: (v, datos) => {
+      // El servidor ya tenia esta venta (la respuesta se perdio despues de guardarla): pudo salir tambien como comanda normal en cocina
+      if(datos && datos.yaRegistrado){
+        avisar("⚠️ La venta " + v.refLocal + " ya estaba registrada" + (datos.numero != null ? " como #" + String(datos.numero).padStart(3, "0") : "") + ". Si salió la comanda dos veces (la normal y el ticket sin internet), NO la prepares dos veces.", true);
+      }
+    }
+  });
+  ventasDetenida = r.detenida === "ocupado" ? ventasDetenida : r.detenida;
+  if(r.enviadas){
+    avisar("✅ " + r.enviadas + (r.enviadas === 1 ? " venta hecha sin internet quedó registrada" : " ventas hechas sin internet quedaron registradas"));
+    if(!sinInternetModoCompleto) cargarPedidos();
+  }
+  if(r.problemas) avisar("⚠️ " + r.problemas + (r.problemas === 1 ? " venta sin internet no se pudo registrar: revisa «Ver ventas guardadas»" : " ventas sin internet no se pudieron registrar: revisa «Ver ventas guardadas»"), true);
+  pintarSinInternet();
+  const modal = document.getElementById("modalVentasSinInternet");
+  if(modal && modal.classList.contains("open")) pintarListaSinInternet();
+}
+
+/* Imprime el ticket de una venta sin internet. Con «Imprimir comandas en esta pantalla» activo sale solo; si no, se avisa donde sacarlo. */
+function imprimirVentaSinInternet(pedido, aunqueNoEsteActivo){
+  if(impresionActiva || aunqueNoEsteActivo){
+    encolarImpresion(pedido, "local");
+  }else{
+    avisar("🖨️ Esta pantalla no imprime sola: abre «Ver ventas guardadas» y toca «Ticket».");
+  }
+}
+
+const SIN_INTERNET_CTX = {
+  siguienteRef: (ahoraMs) => colaOffline().siguienteRef(ahoraMs),
+  encolar: (venta) => { venta.usuario = usuarioDeLaSesionGuardada(); return colaOffline().agregar(venta); },
+  imprimir: (pedido) => imprimirVentaSinInternet(pedido, false),
+  alEncolar: () => { pintarSinInternet(); if(navigator.onLine !== false) sincronizarVentasSinInternet("encolada"); }
+};
+
+/* ---------- Lista de ventas guardadas ---------- */
+const modalVentasSinInternet = document.getElementById("modalVentasSinInternet");
+function abrirVentasSinInternet(){ pintarListaSinInternet(); modalVentasSinInternet.classList.add("open"); }
+function cerrarVentasSinInternet(){ modalVentasSinInternet.classList.remove("open"); }
+document.getElementById("ventasSinInternetCerrar").addEventListener("click", cerrarVentasSinInternet);
+modalVentasSinInternet.addEventListener("click", (e) => { if(e.target === modalVentasSinInternet) cerrarVentasSinInternet(); });
+
+function pintarListaSinInternet(){
+  const lista = document.getElementById("ventasSinInternetLista");
+  lista.textContent = "";
+  const cola = colaOffline();
+  const ventas = cola ? cola.leer() : [];
+  if(!ventas.length){
+    const v = document.createElement("p");
+    v.className = "ayuda"; v.textContent = "No hay ventas guardadas: todo lo que se hizo sin internet ya quedó registrado.";
+    lista.appendChild(v);
+    return;
+  }
+  const esDueno = PR.rol === "dueno";
+  ventas.forEach(v => {
+    const fila = document.createElement("div");
+    fila.className = "venta-offline" + (v.estado === "problema" ? " problema" : "");
+    const r = v.resumen || {};
+    const cab = document.createElement("div");
+    cab.className = "venta-offline-cab";
+    const t = document.createElement("strong");
+    t.textContent = "#" + v.refLocal + " · " + horaDeVenta(v.vendidoEn) + " · " + pesosCorto(r.total) + " · " + (PAGOS_LOCALES[r.pago] || "");
+    cab.appendChild(t);
+    const e = document.createElement("span");
+    e.textContent = v.estado === "problema" ? "No se pudo registrar"
+      : (v.usuario && v.usuario !== usuarioDeLaSesionGuardada() ? "Espera a quien la hizo (entra con su cuenta)" : "Esperando envío");
+    cab.appendChild(e);
+    fila.appendChild(cab);
+    const detalle = document.createElement("div");
+    detalle.className = "venta-offline-det";
+    detalle.textContent = ((v.ticket && v.ticket.items) || []).map(it => it.cantidad + "x " + it.nombre).join(", ")
+      + (r.nombre ? " · " + r.nombre : "");
+    fila.appendChild(detalle);
+    if(v.estado === "problema" && v.mensaje){
+      const m = document.createElement("div");
+      m.className = "venta-offline-error"; m.textContent = v.mensaje;
+      fila.appendChild(m);
+    }
+    const acc = document.createElement("div");
+    acc.className = "venta-offline-acc";
+    const imp = document.createElement("button");
+    imp.type = "button"; imp.textContent = "🖨️ Ticket";
+    imp.addEventListener("click", () => { if(v.ticket) imprimirVentaSinInternet(v.ticket, true); });
+    acc.appendChild(imp);
+    if(v.estado === "problema"){
+      const rei = document.createElement("button");
+      rei.type = "button"; rei.textContent = "Reintentar";
+      rei.addEventListener("click", () => { cola.reintentar(v.clave); pintarSinInternet(); sincronizarVentasSinInternet("reintento"); });
+      acc.appendChild(rei);
+      if(esDueno){
+        const desc = document.createElement("button");
+        desc.type = "button"; desc.className = "peligro"; desc.textContent = "Descartar";
+        desc.addEventListener("click", () => {
+          if(window.confirm("Esta venta (" + v.refLocal + ", " + pesosCorto(r.total) + ") NO quedó registrada en el sistema. Si la descartas, desaparece de esta lista y no se puede recuperar. ¿Descartarla?")){
+            cola.quitar(v.clave); pintarSinInternet(); pintarListaSinInternet();
+          }
+        });
+        acc.appendChild(desc);
+      }else{
+        const nota = document.createElement("small");
+        nota.textContent = "Solo el dueño puede descartarla.";
+        acc.appendChild(nota);
+      }
+    }
+    fila.appendChild(acc);
+    lista.appendChild(fila);
+  });
+}
+
+/* ---------- Abrir el panel SIN internet ----------
+   Si se reabre el panel (o el equipo) cuando no hay conexion, no se puede comprobar la membresia en la base. Si este equipo YA habia
+   entrado antes con este mismo usuario (hay un registro guardado y la sesion sigue en el equipo), se abre en «modo sin internet»: tablero
+   vacio, aviso, «Pedido en mostrador» con el menu guardado y las ventas por enviar. Esto solo habilita la PANTALLA: registrar de verdad
+   lo decide el servidor al sincronizar (rol activo, plan, suspension), y cerrar sesion borra el registro. */
+const ACCESO_SC_KEY = "acceso-sin-conexion";
+const ACCESO_SC_VIGENCIA_MS = 14 * 24 * 3600e3;
+const ROLES_PANEL = ["dueno", "cajero", "cocina"];
+
+function guardarAccesoSinConexion(acceso){
+  if(acceso && acceso.ok && acceso.userId && ROLES_PANEL.includes(acceso.rol)){
+    PR.guardarLocal(ACCESO_SC_KEY, JSON.stringify({ userId: acceso.userId, rol: acceso.rol, en: Date.now() }));
+  }
+}
+function olvidarAccesoSinConexion(){
+  try{ localStorage.removeItem(PR.clave(ACCESO_SC_KEY)); }catch(e){ /* sin almacenamiento */ }
+}
+function leerAccesoSinConexion(){
+  try{
+    const a = JSON.parse(PR.leerLocal(ACCESO_SC_KEY) || "null");
+    if(a && typeof a.userId === "string" && ROLES_PANEL.includes(a.rol) && Number(a.en) > Date.now() - ACCESO_SC_VIGENCIA_MS) return a;
+  }catch(e){ /* roto */ }
+  return null;
+}
+/* El usuario de la sesion que supabase-js dejo en este equipo (se lee sin red). */
+function usuarioDeLaSesionGuardada(){
+  try{
+    for(let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i);
+      if(k && /^sb-.+-auth-token$/.test(k)){
+        const v = JSON.parse(localStorage.getItem(k) || "null");
+        const id = v && v.user && v.user.id;
+        if(typeof id === "string") return id;
+      }
+    }
+  }catch(e){ /* roto */ }
+  return "";
+}
+
+function entrarSinConexion(){
+  const g = leerAccesoSinConexion();
+  if(!g || g.rol === "cocina" || !RID || !window.PanelOffline || !window.PanelMostrador) return false;   // la cocina sin internet no tiene nada que hacer aqui
+  if(usuarioDeLaSesionGuardada() !== g.userId) return false;
+  panelIniciado = true;
+  sinInternetModoCompleto = true;
+  PR.mostrarRol(g.rol);
+  loginScreen.classList.add("hidden");
+  document.getElementById("app").hidden = false;
+  document.getElementById("fechaHoy").textContent = new Date().toLocaleDateString("es-CO", { weekday:"long", day:"numeric", month:"long" });
+  pintarSonido();
+  pintarImpresion();
+  dibujarTablero();
+  iniciarVentasSinInternet();
+  pintarSinInternet();
+  vigilarVueltaDeInternet();
+  return true;
+}
+
+let sondaVuelta = null, sondaConEscucha = false;
+function vigilarVueltaDeInternet(){
+  const probar = async () => {
+    if(!sinInternetModoCompleto){ if(sondaVuelta){ clearInterval(sondaVuelta); sondaVuelta = null; } return; }
+    if(navigator.onLine === false) return;
+    const ctl = new AbortController(); const corte = setTimeout(() => ctl.abort(), 4000);
+    try{
+      const r = await fetch("/api/estado", { cache:"no-store", signal: ctl.signal });
+      if(r.ok && sinInternetModoCompleto){
+        // Volvio: se entra de verdad (carga todo, se conecta en vivo y se mandan las ventas guardadas), sin recargar para no cerrar una venta a medias
+        sinInternetModoCompleto = false;
+        panelIniciado = false;
+        if(sondaVuelta){ clearInterval(sondaVuelta); sondaVuelta = null; }
+        entrarAlPanel();
+      }
+    }catch(e){ /* sigue sin internet */ }
+    finally{ clearTimeout(corte); }
+  };
+  if(!sondaVuelta) sondaVuelta = setInterval(probar, 15000);
+  if(!sondaConEscucha){ sondaConEscucha = true; window.addEventListener("online", probar); }
+}
+
+/* Deja guardado el menu en este equipo (para poder vender si luego se cae el internet) y lo refresca cada 30 minutos. */
+let temporizadorMenuGuardado = null;
+function precalentarMenuMostrador(){
+  if(!window.PanelMostrador || typeof window.PanelMostrador.precalentar !== "function") return;
+  if(PR.rol !== "dueno" && PR.rol !== "cajero") return;
+  window.PanelMostrador.precalentar({ rid: RID });
+  if(!temporizadorMenuGuardado){
+    temporizadorMenuGuardado = setInterval(() => {
+      if(navigator.onLine !== false && !sinInternetModoCompleto && PR.rol && (PR.rol === "dueno" || PR.rol === "cajero")) window.PanelMostrador.precalentar({ rid: RID });
+    }, 30 * 60 * 1000);
+  }
+}
+
+/* Vigilancia: reenvia cada 20 s y cada vez que vuelve la red; el aviso se repinta con la red. */
+let pararVigilanciaSinInternet = null;
+function iniciarVentasSinInternet(){
+  const cola = colaOffline();
+  if(!cola || pararVigilanciaSinInternet) return;
+  pararVigilanciaSinInternet = PanelOffline.vigilar(cola, () => sincronizarVentasSinInternet("vigilancia"));
+  window.addEventListener("online", pintarSinInternet);
+  window.addEventListener("offline", pintarSinInternet);
+  pintarSinInternet();
+  // Lo que quedo guardado de antes (se cayo el equipo, se cerro la pestana): se manda de una
+  if(cola.pendientes().length && navigator.onLine !== false) sincronizarVentasSinInternet("arranque");
 }
 
 /* ---------- Pantalla encendida (Wake Lock) ---------- */

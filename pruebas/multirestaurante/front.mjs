@@ -1053,8 +1053,8 @@ async function escenario(nombre, fn) {
     comprobar(!fs.existsSync(path.join(REPO, 'manifest.json')), 'ya no existe manifest.json estatico (lo sirve /api/manifest por restaurante)');
     const rutaManifest = EMULADOR.resolver({ ruta: '/manifest.json' });
     comprobar(rutaManifest.tipo === 'funcion' && rutaManifest.archivo === 'api/publico.js' && /_ruta=manifest/.test(rutaManifest.urlReescrita), 'vercel.json lleva /manifest.json a la funcion agrupada (modulo manifest)');
-    comprobar(/const VERSION = "v14"/.test(sw) && /v13: estilo claro/.test(sw) && /const CASCARON = \[\]/.test(sw) && /pathname === "\/manifest\.json"/.test(sw) && !/manifest\.json"\s*\n?\s*\]/.test(sw), 'sw.js: version v14 (opciones de producto, parte B; la v13 sigue documentada), sin precache y el manifest siempre por la red');
-    comprobar(/startsWith\("\/api\/"\)/.test(sw), 'sw.js: /api/ (incluido /api/restaurante) y el menu siempre por la red');
+    comprobar(/const VERSION = "v15"/.test(sw) && /v14: opciones de producto/.test(sw) && /v13: estilo claro/.test(sw) && /const CASCARON = \[\]/.test(sw) && /pathname === "\/manifest\.json"/.test(sw) && !/manifest\.json"\s*\n?\s*\]/.test(sw), 'sw.js: version v15 (modo sin internet; la v14 y la v13 siguen documentadas), sin precache y el manifest siempre por la red');
+    comprobar(/startsWith\("\/api\/"\)/.test(sw) && /pathname === "\/api\/restaurante"/.test(sw) && !/pathname === "\/api\/menu"/.test(sw), 'sw.js: el menu y el resto de /api/ siempre por la red; solo /api/restaurante tiene copia de respaldo (modo sin internet)');
   });
 
   await escenario('10. Estilo claro (TEMA_CLARO = true, docs 20.14): claro, minimalista, tactil y con contraste AA, con la paleta de The Northe Burgers', async () => {

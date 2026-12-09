@@ -287,6 +287,8 @@
     let marca = "";
     if (op.prueba) marca = "TICKET DE PRUEBA";
     else if (op.reimpresion) marca = "REIMPRESIÓN";
+    /* Venta de mostrador hecha SIN INTERNET (docs seccion 31): el numero es provisional ("S07") y el oficial lo da el servidor al sincronizar */
+    else if (op.sinInternet) marca = "VENTA SIN INTERNET";
 
     return {
       marca: marca,

@@ -80,6 +80,83 @@
     };
   };
 
+  /* ---------------- sin internet (docs seccion 31) ---------------- */
+
+  /* El menu del ultimo momento con internet, guardado en ESTE equipo para poder vender si se cae la conexion. Solo sirve para MOSTRAR
+     productos y precios: el servidor decide los precios reales al registrar (o al sincronizar la venta). */
+  PM.claveMenu = function (rid) { return "panel-mostrador-menu-v1:" + rid; };
+  PM.guardarMenuLocal = function (almacen, rid, menu, agotados, inactivas, ahoraMs) {
+    try {
+      almacen.setItem(PM.claveMenu(rid), JSON.stringify({ guardadoEn: ahoraMs, menu: menu, agotados: agotados || [], inactivas: inactivas || [] }));
+      return true;
+    } catch (e) { return false; }
+  };
+  PM.leerMenuLocal = function (almacen, rid) {
+    try {
+      var c = JSON.parse(almacen.getItem(PM.claveMenu(rid)) || "null");
+      if (c && c.menu && Array.isArray(c.menu.productos) && Array.isArray(c.menu.categorias)) return c;
+    } catch (e) { /* ausente o roto */ }
+    return null;
+  };
+  /* Baja el menu y lo deja guardado en este equipo (sin pintar nada). El panel lo llama estando en linea, para que si luego se cae el
+     internet y hay que reabrir el panel, el menu ya este aqui. Devuelve true si quedo guardado. */
+  PM.precalentar = async function (ctx) {
+    try {
+      var almacen = global.localStorage;
+      if (!almacen || !ctx || !ctx.rid) return false;
+      var ctl = typeof AbortController === "function" ? new AbortController() : null;
+      var corte = ctl ? setTimeout(function () { ctl.abort(); }, 8000) : null;
+      try {
+        var opc = { cache: "no-store", signal: ctl ? ctl.signal : undefined };
+        var m = await fetch("/api/menu", opc);
+        if (!m.ok) return false;
+        var menu = await m.json();
+        var agotados = [], inactivas = [];
+        try {
+          var d = await fetch("/api/disponibilidad", opc);
+          if (d.ok) { var dd = await d.json(); agotados = Array.isArray(dd.agotados) ? dd.agotados : []; inactivas = Array.isArray(dd.categoriasInactivas) ? dd.categoriasInactivas : []; }
+        } catch (e) { /* sin disponibilidad: el menu igual sirve */ }
+        if (!menu || !Array.isArray(menu.productos) || !Array.isArray(menu.categorias)) return false;
+        return PM.guardarMenuLocal(almacen, ctx.rid, menu, agotados, inactivas, Date.now());
+      } finally { if (corte) clearTimeout(corte); }
+    } catch (e) { return false; }
+  };
+  PM.edadTexto = function (ms) {
+    var m = Math.max(0, Math.round(ms / 60000));
+    if (m < 1) return "hace un momento";
+    if (m < 60) return "hace " + m + " min";
+    var h = Math.round(m / 60);
+    if (h < 48) return "hace " + h + " h";
+    return "hace " + Math.round(h / 24) + " días";
+  };
+
+  /* El ticket de una venta hecha sin internet: la misma forma de un pedido, con el numero provisional "S07" en lugar del oficial. */
+  PM.pedidoParaTicket = function (estado, refLocal, vendidoMs) {
+    var total = PM.totalAMostrar(estado);
+    var iso = new Date(vendidoMs).toISOString();
+    return {
+      id: refLocal, numero: refLocal, origen: "mostrador", pago_local: estado.pago, estado: "nuevo", estado_pago: "aprobado",
+      cliente_nombre: estado.nombre || "Mostrador", cliente_telefono: String(estado.telefono || "").replace(/\D/g, ""),
+      tipo_pedido: estado.tipo, indicaciones: estado.nota || "", costo_domicilio: 0, subtotal: total, total: total,
+      pagado_en: iso, creado_en: iso,
+      items: estado.lineas.map(function (l) {
+        return { id: l.productoId, nombre: l.nombre, cantidad: l.cantidad, precio: l.unitario,
+          opciones: l.opciones.map(function (o) { return { id: o.id, tipo: o.tipo, nombre: o.nombre, precio: o.precio }; }) };
+      })
+    };
+  };
+
+  /* Lo que se guarda en la cola (panel-offline.js): el cuerpo del mostrador en linea (con la MISMA clave: nada se duplica), la hora
+     de la venta, el numero provisional y lo necesario para dibujar la lista y reimprimir el ticket. */
+  PM.armarVentaOffline = function (estado, refLocal, vendidoMs) {
+    return {
+      clave: estado.clave, refLocal: refLocal, vendidoEn: new Date(vendidoMs).toISOString(), estado: "pendiente", mensaje: "",
+      cuerpo: PM.armarCuerpo(estado),
+      resumen: { total: PM.totalAMostrar(estado), pago: estado.pago, tipo: estado.tipo, nombre: estado.nombre || "", lineas: estado.lineas.length },
+      ticket: PM.pedidoParaTicket(estado, refLocal, vendidoMs)
+    };
+  };
+
   PM.formatoCOP = function (n) {
     return "$" + (Number(n) || 0).toLocaleString("es-CO");
   };
@@ -125,6 +202,7 @@
     ".pm-prod:hover:not(:disabled){border-color:var(--mostaza,#D4A72C)}",
     ".pm-prod:disabled{opacity:.4;cursor:not-allowed}",
     ".pm-prod b{font-size:.84rem;line-height:1.2}.pm-prod span{font-size:.78rem;color:var(--texto-secundario,#A0A4AE)}",
+    ".pm-sinred{background:rgba(212,167,44,.16);border:1px solid var(--mostaza,#D4A72C);border-radius:10px;padding:.55rem .7rem;font-size:.78rem;line-height:1.35;margin-bottom:.5rem}",
     ".pm-vacio{color:var(--texto-secundario,#A0A4AE);font-size:.85rem;padding:.6rem 0}",
     ".pm-lineas{display:flex;flex-direction:column;gap:.4rem;margin-bottom:.6rem}",
     ".pm-linea{display:grid;grid-template-columns:1fr auto;gap:.2rem .5rem;background:var(--carbon,#16181D);border:1px solid var(--borde,rgba(255,255,255,.1));border-radius:10px;padding:.5rem .6rem;font-size:.84rem}",
@@ -173,6 +251,7 @@
 
     var estado = { clave: nuevaClave(), pago: "", tipo: "local", nombre: "", telefono: "", nota: "", lineas: [], totalReal: null };
     var menu = null, agotados = new Set(), inactivas = new Set(), enviando = false;
+    var desdeGuardado = null;   // hora (ms) del menu guardado que se esta usando porque no hay internet; null = menu en vivo
     var ambiguo = false;     // se mando y NO se sabe si el servidor lo guardo (red caida o error 5xx): el pedido queda congelado hasta saberlo
     var forzados = {};       // precios nuevos que dijo el servidor (el menu de /api/menu puede tardar hasta 1 minuto en actualizarse)
 
@@ -217,6 +296,10 @@
     function pintarMenu() {
       panelMenu.textContent = "";
       if (!menu) { panelMenu.appendChild(el("p", "pm-vacio", "Cargando el menú…")); return; }
+      if (desdeGuardado != null) {
+        panelMenu.appendChild(el("p", "pm-sinred", "📴 Sin internet: este es el menú guardado " + PM.edadTexto(Date.now() - desdeGuardado) +
+          ". Puedes vender igual: la venta se guarda y se envía sola cuando vuelva la conexión (el sistema aplica entonces los precios vigentes)."));
+      }
       var hay = false;
       (menu.categorias || []).forEach(function (c) {
         if (c.activa === false || inactivas.has(c.id)) return;
@@ -346,10 +429,16 @@
 
     /* ---------- datos ---------- */
     async function leerJson(url) {
-      var r = await fetch(url, { cache: "no-store" });
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.json();
+      // Con corte: una conexion que "existe" pero no responde no debe dejar el menu cargando para siempre
+      var ctl = typeof AbortController === "function" ? new AbortController() : null;
+      var corte = ctl ? setTimeout(function () { ctl.abort(); }, 6000) : null;
+      try {
+        var r = await fetch(url, { cache: "no-store", signal: ctl ? ctl.signal : undefined });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return await r.json();
+      } finally { if (corte) clearTimeout(corte); }
     }
+    function almacenLocal() { try { return global.localStorage || null; } catch (e) { return null; } }
     /* Tras recargar el menu: las lineas toman el precio actual; las de un producto que ya no existe se quitan. */
     function sincronizarLineas() {
       estado.lineas = estado.lineas.filter(function (l) {
@@ -367,12 +456,25 @@
       try {
         var r = await Promise.all([leerJson("/api/menu"), leerJson("/api/disponibilidad").catch(function () { return null; })]);
         menu = r[0];
+        desdeGuardado = null;
         (menu.productos || []).forEach(function (p) { if (forzados[p.id] != null) p.precio = forzados[p.id]; });
         agotados = new Set(r[1] && Array.isArray(r[1].agotados) ? r[1].agotados : []);
         inactivas = new Set(r[1] && Array.isArray(r[1].categoriasInactivas) ? r[1].categoriasInactivas : []);
+        if (almacenLocal()) PM.guardarMenuLocal(almacenLocal(), ctx.rid, menu, Array.from(agotados), Array.from(inactivas), Date.now());
         pintarMenu();
         sincronizarLineas();
       } catch (e) {
+        // Sin internet (o el servidor no responde): se usa el menu guardado la ultima vez, si el panel puede registrar ventas sin conexion
+        var guardado = ctx.offline && almacenLocal() ? PM.leerMenuLocal(almacenLocal(), ctx.rid) : null;
+        if (guardado) {
+          menu = guardado.menu;
+          desdeGuardado = guardado.guardadoEn;
+          agotados = new Set(guardado.agotados);
+          inactivas = new Set(guardado.inactivas);
+          pintarMenu();
+          sincronizarLineas();
+          return;
+        }
         panelMenu.textContent = "";
         var m = el("p", "pm-vacio", "No se pudo cargar el menú. ");
         var b = el("button", "pm-ops-acc"); b.type = "button"; b.textContent = "Reintentar";
@@ -382,20 +484,61 @@
       }
     }
 
+    /* SIN INTERNET: la venta se guarda en este equipo con la MISMA clave (si el servidor si la habia recibido, al sincronizar la reconoce y
+       no la duplica), se imprime el ticket (con el numero provisional "S07") y la ventana se cierra como si se hubiera registrado. Solo
+       se promete si de verdad quedo guardada en el equipo. */
+    function guardarSinInternet() {
+      var ahora = Date.now();
+      var ref = ctx.offline.siguienteRef(ahora);
+      var venta = PM.armarVentaOffline(estado, ref, ahora);
+      var r = ctx.offline.encolar(venta);
+      if (!r || !r.ok) {
+        errorEl.textContent = "No hay internet y tampoco se pudo guardar la venta en este equipo (sin espacio). Cobra al cliente y anótala a mano: NO está registrada.";
+        return false;
+      }
+      var v = r.venta;
+      try { ctx.offline.imprimir(v.ticket || PM.pedidoParaTicket(estado, v.refLocal, Date.parse(v.vendidoEn))); } catch (e) { /* se puede reimprimir desde la lista */ }
+      if (typeof ctx.avisar === "function") {
+        ctx.avisar("📴 Sin internet: venta " + v.refLocal + " guardada · " + PM.formatoCOP(v.resumen ? v.resumen.total : PM.totalAMostrar(estado)) + ". Se envía sola al volver la conexión.");
+      }
+      bloquear(false);
+      cerrar();
+      if (typeof ctx.offline.alEncolar === "function") ctx.offline.alEncolar(v);
+      return true;
+    }
+
     async function enviar() {
       if (enviando || botonEnviar.disabled) return;
       enviando = true; errorEl.textContent = ""; actualizarBoton();
       try {
-        var sesion = await ctx.db.auth.getSession();
-        var token = sesion && sesion.data && sesion.data.session ? sesion.data.session.access_token : "";
-        if (!token) { errorEl.textContent = PM.mensajeDeError(401); return; }
-        var resp = await fetch("/api/crear-pedido", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
-          body: JSON.stringify(PM.armarCuerpo(estado))
-        });
+        // El navegador ya sabe que no hay red: ni se intenta
+        if (ctx.offline && typeof navigator !== "undefined" && navigator.onLine === false) { guardarSinInternet(); return; }
+        var token = "";
+        try {
+          var sesion = await ctx.db.auth.getSession();
+          token = sesion && sesion.data && sesion.data.session ? sesion.data.session.access_token : "";
+        } catch (e) { token = ""; }
+        if (!token) {
+          // Sin sesion legible: con la venta sin internet disponible se guarda (si la sesion de verdad se perdio, al sincronizar se pedira entrar)
+          if (ctx.offline) { guardarSinInternet(); return; }
+          errorEl.textContent = PM.mensajeDeError(401); return;
+        }
+        // Con la venta sin internet disponible, un servidor que no contesta en 15 s no deja la caja esperando: la venta se guarda y se manda
+        // sola luego (si el pedido si habia llegado, la misma clave evita que se duplique)
+        var ctlEnvio = ctx.offline && typeof AbortController === "function" ? new AbortController() : null;
+        var corteEnvio = ctlEnvio ? setTimeout(function () { ctlEnvio.abort(); }, 15000) : null;
+        var resp;
+        try {
+          resp = await fetch("/api/crear-pedido", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+            body: JSON.stringify(PM.armarCuerpo(estado)),
+            signal: ctlEnvio ? ctlEnvio.signal : undefined
+          });
+        } finally { if (corteEnvio) clearTimeout(corteEnvio); }
         var datos = null;
         try { datos = await resp.json(); } catch (e) { datos = null; }
+        if (resp.status >= 500 && ctx.offline) { guardarSinInternet(); return; }
         if (resp.status >= 500) {
           errorEl.textContent = "El servidor no respondió bien y no sé si el pedido quedó registrado. Toca «Reintentar» (no se duplica). Si cierras esta ventana, mira primero el tablero.";
           bloquear(true);
@@ -418,6 +561,7 @@
           cargarMenu();
         }
       } catch (e) {
+        if (ctx.offline) { guardarSinInternet(); return; }
         errorEl.textContent = "No llegó la respuesta (¿sin internet?) y no sé si el pedido quedó registrado. Toca «Reintentar» (no se duplica). Si cierras esta ventana, mira primero el tablero.";
         bloquear(true);
       } finally {

@@ -223,7 +223,7 @@ prueba('6b ningun boton del tema claro pasa a --rojo-brillo (daria menos de 4.5:
 
 /* ---------------- 7. sw.js y documentacion ---------------- */
 const sw = leer('sw.js');
-prueba('7a sw.js documenta el cambio de la v13 (hoy va en la v14 de las opciones de producto) (mismos archivos de logo con otro contenido: hay que invalidar la cache de /Recursos)', /const VERSION = "v14";/.test(sw) && /v13: estilo claro/.test(sw) && /Recursos\/logo\/northe-logo\.png/.test(sw), '');
+prueba('7a sw.js documenta el cambio de la v13 (hoy va en la v15 del modo sin internet) (mismos archivos de logo con otro contenido: hay que invalidar la cache de /Recursos)', /const VERSION = "v15";/.test(sw) && /v13: estilo claro/.test(sw) && /Recursos\/logo\/northe-logo\.png/.test(sw), '');
 const vj = fs.readFileSync(path.join(REPO, 'vercel.json'), 'utf8');
 /* Desde la pantalla de superadmin (docs 24) vercel.json tiene cabeceras, pero SOLO 'Cache-Control: no-store' y SOLO para /superadmin*: nunca una cache larga ni nada sobre /Recursos. */
 const cacheControlDeVercel = (txt) => (JSON.parse(txt).headers || []).flatMap((b) => b.headers.filter((h) => /^cache-control$/i.test(h.key)).map((h) => ({ ruta: b.source, valor: h.value })));

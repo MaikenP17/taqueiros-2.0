@@ -262,6 +262,7 @@ function crearSitio({ raiz, puerto, falsoUrl, rutaApi, globalName, rt, etiqueta 
       if (url.pathname === '/manifest.json') nombre = 'manifest';
       else if (url.pathname.startsWith('/api/')) nombre = url.pathname.slice(5);
       if (nombre) {
+        if (nombre === 'estado') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"ok":true}'); return; }
         if (!['restaurante', 'manifest', 'menu', 'disponibilidad', 'crear-pedido'].includes(nombre)) { res.writeHead(404); res.end('{}'); return; }
         const entradaApi = { etiqueta, host, metodo: req.method, ruta: url.pathname + url.search, api: true, t: Date.now(), dest: req.headers['sec-fetch-dest'], mode: req.headers['sec-fetch-mode'], cc: req.headers['cache-control'], ua: String(req.headers['user-agent']||'').slice(-30), cab: JSON.stringify(req.headers) };
         log.push(entradaApi);
@@ -1307,6 +1308,7 @@ async function escenario(nombre, fn) {
   const SNAP = `(function(){
     // (la opcion nueva 'Datos de mi restaurante' del menu lateral, que el dueno ve, no existia en la version anterior: no se compara)
     // (idem la opcion nueva 'Pedido en mostrador' (#menuMostrador, docs 27): cambio a proposito, solo se excusa ese boton)
+    // (idem el aviso 'Sin internet' y la lista 'Ventas guardadas sin internet' del panel (docs 31): elementos nuevos, ocultos hasta que se cae la conexion; los prueba el escenario 21)
     // (idem el cuadro nuevo 'Cierre de caja' del historial (.cierre, docs 28): el dueno lo ve y la version anterior no lo tenia; se excusa SOLO ese cuadro y lo prueba el escenario 20)
     // las animaciones (el pulso de los pedidos nuevos) cambian el valor calculado con el tiempo: se congelan para comparar lo que la pagina DECLARA
     if (!document.getElementById('snap-quieto')) { var st = document.createElement('style'); st.id = 'snap-quieto'; st.textContent = '*,*::before,*::after{animation:none !important;transition:none !important}'; document.head.appendChild(st); }
@@ -1316,7 +1318,7 @@ async function escenario(nombre, fn) {
       var e = els[i];
       /* CAMBIO A PROPOSITO (parte B de las opciones): un boton nuevo "Opciones: quitar y extras" en la edicion rapida de cada producto (oculto hasta abrir el editor). Se excusa SOLO ese boton. */
       if (e.matches('.btn-mas[data-opciones]')) continue;
-      if (e.closest('#rp-estado') || e.closest('#datosBtn') || e.closest('#menuMostrador') || e.closest('.cierre') || e.closest('#ayudaMedianoche') || e.closest('label.medianoche') || e.closest('#avisoVigencia') || e.hasAttribute('data-pr-rol') || e.tagName === 'SCRIPT' || e.tagName === 'STYLE' || e.tagName === 'IFRAME') continue;
+      if (e.closest('#rp-estado') || e.closest('#datosBtn') || e.closest('#menuMostrador') || e.closest('.cierre') || e.closest('#ayudaMedianoche') || e.closest('label.medianoche') || e.closest('#avisoVigencia') || e.closest('#avisoSinInternet') || e.closest('#modalVentasSinInternet') || e.hasAttribute('data-pr-rol') || e.tagName === 'SCRIPT' || e.tagName === 'STYLE' || e.tagName === 'IFRAME') continue;
       var cs = getComputedStyle(e);
       var propios = Array.prototype.filter.call(e.childNodes, function(n){return n.nodeType === 3;}).map(function(n){return n.nodeValue.replace(/\\s+/g,' ').trim();}).filter(Boolean).join('|');
       var attrs = [];
@@ -1459,10 +1461,13 @@ async function escenario(nombre, fn) {
     comprobar(!/Taqueiros/i.test(tick) && !/Los Taqueiros/i.test(tick), 'ticket-comanda.js: ni el pie ni nada de Taqueiros (fuera de comentarios)');
     const sw = leer('sw.js');
     const swSinComentarios = sw.replace(/\/\*[\s\S]*?\*\//g, '');
-    comprobar(/const VERSION = "v14"/.test(sw) && /const CASCARON = \[\]/.test(sw) && (swSinComentarios.match(/taqueiros/gi) || []).length === 1 && /const CACHE_ESTATICO = "panel-estatico-"/.test(sw),
-      'sw.js: version v14, sin precache, cache con nombre neutro; "taqueiros" solo aparece en el prefijo de las caches viejas que se borran');
+    comprobar(/const VERSION = "v15"/.test(sw) && /const CASCARON = \[\]/.test(sw) && (swSinComentarios.match(/taqueiros/gi) || []).length === 1 && /const CACHE_ESTATICO = "panel-estatico-"/.test(sw),
+      'sw.js: version v15, sin precache, cache con nombre neutro; "taqueiros" solo aparece en el prefijo de las caches viejas que se borran');
     comprobar(/pathname === "\/manifest\.json"/.test(sw) && /startsWith\("\/api\/"\)/.test(sw) && /supabase\.co/.test(sw) && /Navegaciones|navigate/.test(sw), 'sw.js: manifest, /api/, Supabase y las paginas van siempre por la red (nada de un restaurante se guarda)');
     // el service worker solo guarda archivos estaticos de /Recursos/ y fuentes, y su cache es por origen
+    // MODO SIN INTERNET (docs 31): la copia de respaldo es RED PRIMERO, solo de panel.html, scripts del sitio, la libreria de Supabase y /api/restaurante
+    comprobar(/function redPrimero/.test(swSinComentarios) && /ESPERA_RED_MS/.test(swSinComentarios) && /status >= 500/.test(swSinComentarios) && /pathname === "\/panel\.html"/.test(swSinComentarios), 'sw.js: panel.html tiene copia de respaldo con red primero (si la red falla, da 5xx o tarda, se entrega la copia)');
+    comprobar(/pathname === "\/api\/restaurante"/.test(swSinComentarios) && /supabase-js@/.test(swSinComentarios) && !/pathname === "\/api\/menu"/.test(swSinComentarios), 'sw.js: solo se respalda /api/restaurante, los scripts y la libreria de Supabase; los datos de Supabase y el resto de /api/ siguen sin copia');
     comprobar(/startsWith\("\/Recursos\/"\)/.test(sw) && !/caches\.open\([^)]*\)\.then\(\(cache\) => cache\.addAll\(\[[^\]]/.test(sw), 'sw.js: solo guarda /Recursos/ y fuentes');
 
     // las paginas ya no cargan marca.js ni el nombre antiguo del objeto global, y todas piden la version nueva de los scripts
@@ -2233,6 +2238,7 @@ async function escenario(nombre, fn) {
 
     // ---- la respuesta se pierde o llega un error 500 DESPUES de que el servidor guardo: el pedido se congela y el reintento no lo duplica (revision Opus M4) ----
     let esperadas = antes + 3;
+    await dueno.eval(`window.__po = window.PanelOffline; window.PanelOffline = undefined; true`);   // (modo "sin la venta sin internet": la ventana congela el pedido; con ella, se guarda: escenario 21)
     for (const modo of ['red caida', 'error 500']) {
       await abrirVentana(dueno);
       await agregarTaco(dueno, false);
@@ -2255,6 +2261,7 @@ async function escenario(nombre, fn) {
       comprobar((await mostradorDe(A)).length === esperadas && claves.length === 2 && claves[0] === claves[1], `18q5. (${modo}) El reintento va con la MISMA clave y no duplica el pedido (sigue habiendo uno solo)`, JSON.stringify(claves));
       await dueno.eval(`delete window.__claves; true`);
     }
+    await dueno.eval(`window.PanelOffline = window.__po; true`);
 
     // ---- escape cierra; sin sesion no registra ----
     await dueno.clic('#menuBtn'); await sleep(200); await dueno.clic('#menuMostrador');
@@ -2377,6 +2384,146 @@ async function escenario(nombre, fn) {
     comprobar(visto === null && !/cierre de caja/i.test(textoResumen),
       '20f. El cajero NO ve el cierre de caja ni ningun aviso de error; el resumen de siempre sigue', String(visto) + ' | ' + textoResumen.slice(0, 120));
     comprobar(dueno0.errores.length === 0 && dueno.errores.length === 0 && cajero.errores.length === 0, '20g. Sin errores de JavaScript', [...dueno0.errores, ...dueno.errores, ...cajero.errores].join(' | '));
+  });
+
+  // ---------------------------------------------------------------------------------------------------------
+  await escenario('21. Ventas de mostrador SIN INTERNET (docs 31): se guardan en el equipo, imprimen su ticket, se mandan solas al volver la conexion sin duplicarse, y el panel abre aunque no haya internet', async () => {
+    const mostradorDe = (r) => srv('GET', `pedidos?restaurante_id=eq.${r.id}&origen=eq.mostrador&select=*&order=id.asc`);
+    const antes = (await mostradorDe(A)).length;
+    const COLA = 'panel-ventas-sin-internet-v1:' + A.id;
+    const leerCola = async (pg) => JSON.parse((await pg.eval(`localStorage.getItem(${JSON.stringify(COLA)})`)) || '[]');
+    const BASE_BLOQUEO = ['https://fonts.googleapis.com/*', 'https://fonts.gstatic.com/*', 'https://unpkg.com/*', 'https://*.jsdelivr.net/*', 'https://checkout.wompi.co/*'];
+    const sinRed = (pg, v) => cdp.send('Network.emulateNetworkConditions', { offline: v, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, pg.sid);
+    // "Hay wifi pero no hay internet": se corta todo menos la marca del restaurante (que en la vida real entrega el service worker) y los scripts
+    const cortarDatos = (pg, v) => cdp.send('Network.setBlockedURLs', { urls: BASE_BLOQUEO.concat(v ? ['*supabase.localhost*', '*/api/menu*', '*/api/disponibilidad*', '*/api/crear-pedido*', '*/api/estado*'] : []) }, pg.sid);
+    const abrirVentana = async (pg) => { await pg.clic('#menuBtn'); await sleep(250); await pg.clic('#menuMostrador'); await pg.esperar(`function(){return document.querySelectorAll('.pm-prod').length>=1;}`, 8000, 'menu del mostrador'); };
+    const venderTaco = async (pg) => {
+      await pg.clic('.pm-prod'); await sleep(250);
+      if (await pg.eval(`!!document.querySelector('.pm-ops-caja')`)) await pg.eval(`document.querySelector('.pm-ok').click(); true`);
+      await sleep(150);
+      await pg.eval(`Array.from(document.querySelectorAll('.pm-opt')).filter(function(b){return /Efectivo/.test(b.textContent);})[0].click(); true`);
+      await pg.eval(`document.querySelector('.pm-enviar').click(); true`);
+      await pg.esperar(`function(){return !document.querySelector('.pm-fondo');}`, 20000, 'cierre de la ventana');
+    };
+    const URL_PANEL = URL_N('alfa.localhost') + '/panel.html';
+
+    const dueno = await panelDe('21-dueno', 'alfa.localhost', uA);
+    // (otros escenarios dejan ventas de mostrador en "Nuevo": se compara contra lo que ya habia)
+    const nuevosMostrador = () => dueno.eval(`Array.from(document.querySelectorAll('#body-nuevo .pedido')).filter(function(a){return /MOSTRADOR/.test(a.textContent);}).length`);
+    await sleep(1200);
+    const nuevosAntes = await nuevosMostrador();
+    await dueno.esperar(`function(){return !!localStorage.getItem('panel-mostrador-menu-v1:${A.id}');}`, 10000, 'menu guardado en el equipo');
+    comprobar(await dueno.eval(`/acceso-sin-conexion/.test(Object.keys(localStorage).join(','))`), '21a. En linea el panel deja guardado el menu y el registro de que este equipo ya entro (para poder abrir sin internet)');
+
+    // ---- se cae el internet con el panel abierto ----
+    await sinRed(dueno, true);
+    await dueno.esperar(`function(){var a=document.getElementById('avisoSinInternet');return !!a && !a.hidden && /Sin internet/.test(a.textContent);}`, 8000, 'aviso de sin internet');
+    comprobar(true, '21b. Al caerse el internet el panel avisa arriba que se puede seguir cobrando');
+    await abrirVentana(dueno);
+    comprobar(await dueno.eval(`/menú guardado/.test((document.querySelector('.pm-sinred')||{}).textContent||'')`), '21c. «Pedido en mostrador» abre con el menu guardado y lo dice');
+    await venderTaco(dueno);
+    let cola = await leerCola(dueno);
+    comprobar(cola.length === 1 && cola[0].refLocal === 'S01' && cola[0].estado === 'pendiente' && /^[0-9a-f-]{36}$/.test(cola[0].cuerpo.clave) && cola[0].cuerpo.origen === 'mostrador' && (await mostradorDe(A)).length === antes,
+      '21d. Sin internet la venta queda guardada en el equipo (S01, pendiente) y todavia no esta en la base', JSON.stringify(cola).slice(0, 300));
+    const claveVenta = cola[0] && cola[0].cuerpo.clave;
+    comprobar(await dueno.eval(`/Guardadas: 1/.test(document.getElementById('avisoSinInternet').textContent)`), '21e. El aviso cuenta la venta guardada');
+
+    // ---- su ticket se imprime ----
+    await dueno.eval(`Array.from(document.querySelectorAll('#avisoSinInternet button')).filter(function(b){return /Ver ventas/.test(b.textContent);})[0].click(); true`);
+    await dueno.esperar(`function(){return document.querySelectorAll('#ventasSinInternetLista .venta-offline').length===1;}`, 4000, 'lista de ventas guardadas');
+    await dueno.eval(`Array.from(document.querySelectorAll('#ventasSinInternetLista button')).filter(function(b){return /Ticket/.test(b.textContent);})[0].click(); true`);
+    await dueno.esperar(`function(){return (window.__impresos||[]).length>=1;}`, 15000, 'ticket impreso');
+    const tk = await dueno.eval(`window.__impresos[window.__impresos.length-1].texto`);
+    await sleep(2500);   // que termine de imprimir (si la hoja se manda dos veces, aqui ya se ve)
+    const impresosTrasTicket = await dueno.eval(`window.__impresos.length`);
+    comprobar(/VENTA SIN INTERNET/.test(tk) && /#S01/.test(tk) && /Taco Alfa/.test(tk) && /MOSTRADOR/i.test(tk), '21f. El ticket sale con «VENTA SIN INTERNET», el numero provisional #S01 y lo vendido', tk.replace(/\s+/g, ' ').slice(0, 220));
+    await dueno.eval(`document.getElementById('ventasSinInternetCerrar').click(); true`);
+
+    // ---- vuelve el internet: se manda sola, una sola vez ----
+    await sinRed(dueno, false);
+    await esperarDb(async () => (await mostradorDe(A)).length === antes + 1, 'venta sin internet registrada al volver la conexion', 30000);
+    const p = (await mostradorDe(A))[antes];
+    comprobar(p.referencia === 'MOS-' + claveVenta && p.estado === 'entregado' && p.estado_pago === 'aprobado' && p.pago_local === 'efectivo' && p.creado_por === uA.id && p.total === 10000
+      && /^\[Venta sin internet S01\]/.test(p.indicaciones || '') && p.restaurante_id === A.id,
+      '21g. Al volver el internet queda registrada UNA vez: entregada, cobrada en efectivo, con su nota S01 y quien la hizo', JSON.stringify(p).slice(0, 300));
+    await dueno.esperar(`function(){return !!document.getElementById('avisoSinInternet').hidden;}`, 15000, 'aviso apagado');
+    comprobar((await leerCola(dueno)).length === 0, '21h. Registrada la venta, sale de la cola y el aviso se apaga');
+    await sleep(1500);
+    comprobar((await mostradorDe(A)).length === antes + 1 && (await nuevosMostrador()) === nuevosAntes && (await dueno.eval(`window.__impresos.length`)) === impresosTrasTicket,
+      '21i. No se duplica y, al estar ya entregada, no cae en la columna "Nuevo" de cocina ni imprime sola (solo salio el ticket de cuando se vendio)', await dueno.eval(`JSON.stringify({nuevo: document.getElementById('body-nuevo').textContent.slice(0,80), impresos: window.__impresos.length})`));
+
+    // ---- una venta que el servidor RECHAZA no se pierde ni se esconde: queda a la vista con el motivo y solo el dueno puede descartarla ----
+    const claveMala = crypto.randomUUID();
+    await dueno.eval(`(function(){var k=${JSON.stringify(COLA)};var l=JSON.parse(localStorage.getItem(k)||"[]");l.push({clave:${JSON.stringify(claveMala)},refLocal:"S77",vendidoEn:new Date(Date.now()-3600e3).toISOString(),estado:"pendiente",mensaje:"",
+      cuerpo:{origen:"mostrador",clave:${JSON.stringify(claveMala)},pago:"efectivo",cliente:{tipoPedido:"local"},items:[{id:"no-existe",cantidad:1,precio:1000}]},resumen:{total:1000,pago:"efectivo",tipo:"local",nombre:"",lineas:1},ticket:{items:[{cantidad:1,nombre:"Cosa rara"}]}});
+      localStorage.setItem(k,JSON.stringify(l));return true;})()`);
+    await dueno.eval(`sincronizarVentasSinInternet("prueba"); true`);
+    await dueno.esperar(`function(){var a=document.getElementById('avisoSinInternet');return !a.hidden && a.classList.contains('grave') && /NO se pudo registrar/.test(a.textContent);}`, 15000, 'aviso de venta rechazada');
+    const colaMala = await leerCola(dueno);
+    comprobar(colaMala.length === 1 && colaMala[0].estado === 'problema' && colaMala[0].codigo === 409 && (colaMala[0].mensaje || '').length > 5 && (await mostradorDe(A)).length === antes + 1,
+      '21q. Una venta que el servidor rechaza (producto que ya no existe) no se pierde: queda en la cola marcada con problema y el motivo, y el aviso se pone rojo', JSON.stringify(colaMala).slice(0, 300));
+    await dueno.eval(`Array.from(document.querySelectorAll('#avisoSinInternet button')).filter(function(b){return /Ver ventas/.test(b.textContent);})[0].click(); true`);
+    await dueno.esperar(`function(){return document.querySelectorAll('#ventasSinInternetLista .venta-offline.problema').length===1;}`, 4000, 'venta con problema en la lista');
+    comprobar(await dueno.eval(`(function(){var f=document.querySelector('#ventasSinInternetLista .venta-offline.problema');var t=f.textContent;return /S77/.test(t) && /No se pudo registrar/.test(t) && /Reintentar/.test(t) && /Descartar/.test(t);})()`),
+      '21r. La lista muestra la venta con su numero S77, "No se pudo registrar", el motivo y los botones Reintentar y Descartar (el dueno)');
+    await dueno.eval(`Array.from(document.querySelectorAll('#ventasSinInternetLista button')).filter(function(b){return /Descartar/.test(b.textContent);})[0].click(); true`);
+    await dueno.esperar(`function(){return document.querySelectorAll('#ventasSinInternetLista .venta-offline').length===0;}`, 4000, 'venta descartada');
+    comprobar((await leerCola(dueno)).length === 0 && dueno.dialogos.some((d) => /NO quedó registrada/.test(d)), '21s. Descartarla pide confirmacion diciendo que no quedo registrada y que no se puede recuperar; despues sale de la cola', dueno.dialogos.join(' | '));
+    await dueno.eval(`document.getElementById('ventasSinInternetCerrar').click(); true`);
+
+    // ---- el registro de "este equipo ya entro" solo vale para el MISMO usuario ----
+    const claveAcceso = await dueno.eval(`Object.keys(localStorage).filter(function(k){return /^acceso-sin-conexion:/.test(k);})[0]`);
+    const valorAcceso = await dueno.eval(`localStorage.getItem(${JSON.stringify(claveAcceso)})`);
+    await dueno.eval(`localStorage.setItem(${JSON.stringify(claveAcceso)}, JSON.stringify(Object.assign(JSON.parse(localStorage.getItem(${JSON.stringify(claveAcceso)})), {userId: "otro-usuario"}))); true`);
+    await cortarDatos(dueno, true);
+    await dueno.ir(URL_PANEL);
+    await dueno.esperar(`function(){return /No pudimos verificar tu acceso/.test(document.getElementById('loginVerificando').textContent);}`, 20000, 'aviso de verificando');
+    await sleep(11000);
+    comprobar(await dueno.eval(`document.getElementById('app').hidden`) === true, '21t. Si el registro guardado es de OTRO usuario, el panel NO abre sin internet (sigue verificando)');
+    await dueno.eval(`localStorage.setItem(${JSON.stringify(claveAcceso)}, ${JSON.stringify(valorAcceso)}); true`);
+    await cortarDatos(dueno, false);
+    await panelAbierto(dueno);
+
+    // ---- se reabre el panel con el internet muerto ----
+    await cortarDatos(dueno, true);
+    await dueno.ir(URL_PANEL);
+    await dueno.esperar(`function(){var a=document.getElementById('avisoSinInternet');return !document.getElementById('app').hidden && !!a && !a.hidden && /Sin internet/.test(a.textContent);}`, 20000, 'panel abierto sin internet');
+    comprobar(await dueno.eval(`Array.from(document.querySelectorAll('[data-pr-rol]')).some(function(e){return /Tu rol/.test(e.textContent);}) && !!document.querySelector('#board .col')`), '21j. Reabierto sin internet el panel abre (no se queda en "verificando"), con el rol y el tablero vacio');
+    await abrirVentana(dueno);
+    await venderTaco(dueno);
+    cola = await leerCola(dueno);
+    // (el numero provisional vuelve a S01 a medianoche de Colombia: si la prueba cruza esa hora, el segundo es S01)
+    const diaCo = (t) => new Date(t - 5 * 3600e3).toISOString().slice(0, 10);
+    const refSegunda = diaCo(Date.parse(p.creado_en)) === diaCo(Date.now()) ? 'S02' : 'S01';
+    comprobar(cola.length === 1 && cola[0].refLocal === refSegunda && (await mostradorDe(A)).length === antes + 1, '21k. Tambien ahi se vende: queda guardada como S02 (el numero provisional sigue contando)', JSON.stringify(cola).slice(0, 200));
+    await cortarDatos(dueno, false);
+    await esperarDb(async () => (await mostradorDe(A)).length === antes + 2, 'segunda venta registrada al volver', 45000);
+    const p2 = (await mostradorDe(A))[antes + 1];
+    comprobar((p2.indicaciones || '').startsWith('[Venta sin internet ' + refSegunda + ']') && p2.estado === 'entregado', '21l. Al volver el internet el panel entra de verdad y manda la venta guardada');
+    await dueno.esperar(`function(){return document.getElementById('connTxt').textContent==='En vivo' && !!document.getElementById('avisoSinInternet').hidden;}`, 20000, 'panel otra vez en vivo');
+    comprobar(true, '21m. El panel vuelve a estar en vivo y sin avisos');
+    // ---- la respuesta se pierde DESPUES de que el servidor guardo: la venta queda en la cola y, al reenviarse con la misma clave, no se duplica ----
+    const antesPerdida = (await mostradorDe(A)).length;
+    await abrirVentana(dueno);
+    await dueno.eval(`(function(){ window.__claves = []; window.__perder = true; var real = window.__fetchReal2 || (window.__fetchReal2 = window.fetch);
+      window.fetch = function(u, o){ if (String(u).indexOf('crear-pedido') >= 0) { window.__claves.push(JSON.parse(o.body).clave);
+        if (window.__perder) { window.__perder = false; return real(u, o).then(function(){ throw new TypeError('respuesta perdida'); }); } }
+        return real(u, o); }; return true; })()`);
+    await venderTaco(dueno);
+    await esperarDb(async () => (await mostradorDe(A)).length === antesPerdida + 1, 'pedido guardado aunque se perdio la respuesta');
+    await dueno.esperar(`function(){return document.getElementById('avisoSinInternet').hidden && window.__claves.length>=2;}`, 30000, 'reenvio de la venta guardada');
+    await sleep(500);
+    const clavesPerdida = await dueno.eval(`window.__claves`);
+    comprobar((await mostradorDe(A)).length === antesPerdida + 1 && clavesPerdida.length === 2 && clavesPerdida[0] === clavesPerdida[1] && (await leerCola(dueno)).length === 0,
+      '21p. Si se pierde la respuesta con el pedido ya guardado, la venta queda en la cola y se reenvia con la MISMA clave: el servidor la reconoce y no la duplica', JSON.stringify(clavesPerdida));
+    await dueno.eval(`window.fetch = window.__fetchReal2; delete window.__claves; true`);
+    comprobar(dueno.errores.length === 0, '21n. Sin errores de JavaScript', dueno.errores.join(' ; '));
+
+    // ---- la cocina no cobra ----
+    const cocina = await panelDe('21-cocina', 'alfa.localhost', uCocina);
+    await cocina.clic('#menuBtn'); await sleep(250);
+    comprobar(!(await cocina.eval(`(function(){var e=document.getElementById('menuMostrador');return !!e && !e.hidden && e.offsetParent!==null;})()`)) && !(await cocina.eval(`!!localStorage.getItem('panel-mostrador-menu-v1:${A.id}')`)),
+      '21o. La cocina no ve «Pedido en mostrador» ni se le guarda el menu para vender');
   });
 
   // ---------------------------------------------------------------------------------------------------------

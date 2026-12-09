@@ -13,12 +13,14 @@
    esta, y despacharia mal.
 
    Van SIEMPRE a la red, sin excepcion:
-     * panel.html y cualquier navegacion
      * todo lo de Supabase (pedidos, configuracion, sesion, websocket)
-     * todo lo que cuelgue de /api/
+     * todo lo que cuelgue de /api/ (menu, disponibilidad, estado, pedidos...)
+       salvo /api/restaurante (ver abajo)
+     * cualquier otra pagina que no sea panel.html
 
-   Solo se cachea el "cascaron" estatico que no cambia y que no dice
-   nada sobre el estado del negocio: el logo y las fuentes.
+   Se cachea el "cascaron" estatico que no dice nada sobre el estado del
+   negocio: el logo y las fuentes (primero cache) y, desde la v15, lo
+   necesario para que el panel ABRA sin internet (ver v15).
 ============================================================= */
 
 /* Al subir una version nueva del worker, cambia este numero. Las
@@ -103,7 +105,15 @@
    carrito por lineas, mensajes y ticket con las opciones, y su administracion en menu-admin.html. Entra un script
    comun nuevo (opciones-texto.js) que cargan el sitio y los paneles. Mismo criterio: el HTML y los scripts van a la red;
    subir la version borra las caches viejas y obliga a reinstalar el worker en el panel ya instalado. */
-const VERSION = "v14";
+/* v15: MODO SIN INTERNET (docs/multirestaurante.md, seccion 31). Si se cae el internet y alguien recarga o reabre el panel, tiene que
+   abrir para poder seguir cobrando ventas de mostrador. Por eso, y SOLO para esto, el worker guarda una copia de:
+     * /panel.html (la pagina del panel, sin datos: los pedidos se piden aparte),
+     * los scripts del propio sitio (.js) y la libreria de Supabase del CDN,
+     * /api/restaurante (nombre, colores, modulos: es publico y se pide igual para pintar la marca).
+   Siempre "RED PRIMERO": con internet se usa lo que llega y se actualiza la copia; la copia solo se entrega si la red falla, responde
+   con error del servidor (5xx) o no contesta en ESPERA_RED_MS. Los DATOS (pedidos, menu, disponibilidad, estado, sesion, Supabase)
+   siguen yendo siempre a la red y nunca se guardan aqui. La cache es por origen, asi que un restaurante nunca ve la de otro. */
+const VERSION = "v15";
 const CACHE_ESTATICO = "panel-estatico-" + VERSION;
 /* Prefijos de las caches de versiones anteriores (se borran al activarse la nueva). */
 const PREFIJOS_VIEJOS = ["taqueiros-panel-", "panel-estatico-"];
@@ -139,6 +149,39 @@ self.addEventListener("message", (evento) => {
   if (evento.data === "ACTIVAR_YA") self.skipWaiting();
 });
 
+/* Cuanto se espera a la red antes de entregar la copia (solo si hay copia). Una conexion que "existe" pero no responde no debe dejar
+   el panel en blanco. */
+const ESPERA_RED_MS = 5000;
+
+function esDelCascaronDelPanel(url) {
+  if (url.origin === self.location.origin) {
+    return url.pathname === "/api/restaurante" || (url.pathname.endsWith(".js") && !url.pathname.startsWith("/api/"));
+  }
+  return url.hostname === "cdn.jsdelivr.net" && url.pathname.indexOf("/@supabase/supabase-js@") >= 0;
+}
+
+/* Red primero; si falla (o tarda mas de ESPERA_RED_MS, o el servidor da 5xx) y hay copia, se entrega la copia. Cada respuesta buena
+   de la red actualiza la copia. 'clave' es con lo que se guarda y se busca (para panel.html, sin parametros). */
+function redPrimero(evento, req, clave) {
+  const trabajo = (async () => {
+    const cache = await caches.open(CACHE_ESTATICO);
+    const copia = await cache.match(clave);
+    const red = fetch(req).then((resp) => {
+      if (resp && resp.ok && resp.type !== "opaqueredirect") cache.put(clave, resp.clone()).catch(() => {});
+      return resp;
+    });
+    if (!copia) return red;
+    // Si la red tarda, la copia gana; la red sigue su camino y deja la copia al dia para la proxima vez
+    evento.waitUntil(red.catch(() => {}));
+    const respaldo = new Promise((ok) => setTimeout(() => ok(copia), ESPERA_RED_MS));
+    return Promise.race([
+      red.then((resp) => (resp && resp.status >= 500 ? copia : resp), () => copia),
+      respaldo
+    ]);
+  })();
+  return trabajo;
+}
+
 self.addEventListener("fetch", (evento) => {
   const req = evento.request;
   const url = new URL(req.url);
@@ -146,10 +189,20 @@ self.addEventListener("fetch", (evento) => {
   // 1) Todo lo que no sea GET: directo a la red
   if (req.method !== "GET") return;
 
-  // 2) Navegaciones (incluido panel.html): SIEMPRE red.
-  //    Asi un despliegue nuevo se ve al recargar, sin quedar
-  //    atrapado detras de una version cacheada.
-  if (req.mode === "navigate") return;
+  // 2) Navegaciones: SIEMPRE red primero. Asi un despliegue nuevo se ve al recargar, sin quedar atrapado detras de una
+  //    version cacheada. Solo panel.html tiene copia de respaldo (v15) para poder abrir sin internet.
+  if (req.mode === "navigate") {
+    if (url.origin === self.location.origin && url.pathname === "/panel.html") {
+      evento.respondWith(redPrimero(evento, req, new Request(url.origin + "/panel.html")));
+    }
+    return;
+  }
+
+  // 2b) Lo necesario para que el panel abra sin internet (v15): red primero, copia de respaldo.
+  if (esDelCascaronDelPanel(url)) {
+    evento.respondWith(redPrimero(evento, req, req));
+    return;
+  }
 
   // 3) Datos y APIs: SIEMPRE red, jamas cache. El manifest es por restaurante (lo arma el
   //    servidor segun el dominio): tambien siempre red.

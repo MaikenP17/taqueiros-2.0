@@ -216,6 +216,10 @@ function crearServidor(opciones) {
       return;
     }
 
+    // El panel deja guardado el menu en segundo plano (modo sin internet, docs 31): un menu vacio basta para estas pruebas
+    if (ruta === "/api/menu") return json(res, { categorias: [], productos: [] });
+    if (ruta === "/api/disponibilidad") return json(res, { agotados: [], categoriasInactivas: [] });
+
     // ---- El restaurante del dominio (mismo codigo que el servidor real) ----
     if (ruta === "/api/restaurante") {
       if (estado.restauranteFalla > 0) {
