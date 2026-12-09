@@ -4321,6 +4321,7 @@ Sin huecos de seguridad (la confirmación solo sale si el servidor dice pagado; 
 
 ### 30.5 Pendientes de esta prueba
 * ~~Devolver el demo a `wompi_modo=test`~~ HECHO el 2026-12-08 (verificado desde afuera: `modo=test`, `pub_test_`).
+* ~~Repetir el pago real con la versión nueva~~ HECHO el 2026-12-08: segundo pago real por Nequi, la ventana de Wompi se cerró sola, salió «¡Pedido confirmado!» rápido y Wompi lo mostró aprobado. Después el demo volvió a `wompi_modo=test` (verificado: `modo=test`).
 * Los $2.000 NO se pudieron devolver desde el panel: el detalle de un pago por Nequi no trae botón de devolver (comisión $753 + IVA $143,07; al titular le quedaron $1.103,93). Queda con el titular de OBLOK o con soporte de Wompi. "Pagos a Terceros" no se usó (mueve plata y pide códigos del titular).
 * El precio del Agua vuelve a $3.000 (lo cambió Maiken para la prueba).
 * Repetir el pago real de punta a punta con la versión nueva (ver que el widget se cierre solo).
