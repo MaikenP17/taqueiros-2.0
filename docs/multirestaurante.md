@@ -4251,4 +4251,5 @@ Veredicto: **aprobado con cambios**, sin huecos de seguridad ni de aislamiento. 
 2. SQL 23 («Run without RLS»: **11 filas OK**) y SQL 24 (**9 filas OK**), en ese orden, antes de subir.
 3. Push (código del cierre de caja y antimarco) con la confirmación de Maiken; antes, vista previa de Vercel para el antimarco (28.2).
 4. Verificar en vivo: cuadre del cierre con ventas reales de mostrador (efectivo, transferencia, datáfono) y un pedido por Wompi sandbox; el cajero no ve el cuadro.
-* [ ] Pendiente (todo lo de arriba). Línea base de pruebas tras este paso: ver la sección 8 del traspaso + sql23 33, sql24 28, antimarco 8, panel (466 + 7 del escenario 20).
+* [x] Respaldo (2026-12-09_00-40-07, copiado a `D:RESPALDOS-RIVO`), SQL 23 (**11 filas OK**) y SQL 24 (**9 filas OK**) aplicados en la base real el 2026-12-08.
+* [ ] Pendiente: vista previa de Vercel del antimarco, push (con el sí de Maiken) y prueba en vivo del cierre de caja. Línea base de pruebas tras este paso: ver la sección 8 del traspaso + sql23 33, sql24 28, antimarco 8, panel (466 + 7 del escenario 20).
