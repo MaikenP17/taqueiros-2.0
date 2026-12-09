@@ -4296,3 +4296,30 @@ Revisado el 2026-12-08 en el panel: `SUPABASE_SERVICE_ROLE_KEY`, `CALLMEBOT_*`, 
 ### 29.5 Veredicto de la revisión adversaria (Opus 5.5, High)
 
 **Aprobado con cambios.** Cambio de código correcto y a prueba de olvidos; nada más dependía del comportamiento viejo (index, pedido, panel, cron, reembolso, superadmin, mostrador, cierre de caja); no hay camino para producción forzada ni para aprobar un pedido real con tarjeta de prueba. Cambios obligatorios, ya hechos: (1) cubrir las rutas `.js` en la regla; (2) corregir los comentarios desactualizados en `webhook-wompi.js` y `crear-pedido.js`. Hecho también: la prueba del pedido viejo `prod` exige 409 en `generar-firma`.
+
+## 30. Primera prueba real con Wompi (2026-12-08): el widget se queda en «Pago en verificación»
+
+### 30.1 Qué se hizo
+* Cuenta de Wompi del comercio **OBLOK** (aprobada, métodos habilitados: tarjetas, Nequi, PSE, Botón Bancolombia, Bancolombia QR, Compra y Paga Después, Daviplata, SU+Pay; comisión 2,65 % + $700 + IVA por pago exitoso). Su «URL de eventos» ya apuntaba a `https://taqueiros-2-0.vercel.app/api/webhook-wompi`.
+* Se cargaron en la base del demo (con `supabase/cargar-secretos.mjs`, llaves por `Read-Host`, nunca por el chat) la integridad, los eventos y la llave privada de **producción**, y luego `wompi_modo=produccion` (verificado desde afuera: `/api/restaurante` devuelve `pago.modo=produccion` y `pub_prod_`).
+* Pago real de $2.000 por Nequi: **aprobado** en Wompi, el webhook lo marcó pagado y la comanda salió sola en el panel.
+* **El monto mínimo** de Wompi no está en su documentación; fuentes de terceros hablan de $1.500 con tarjeta. Con $1.000 no se intentó.
+* **El «reembolso» de Rivo (`api/reembolso.js`) solo ANOTA la fecha en el pedido; no devuelve plata.** La devolución real se hace en el panel de Wompi.
+
+### 30.2 El problema
+El widget de Wompi se quedó en «Pago en verificación» aunque el pago ya estaba aprobado. `index.html` solo se enteraba cuando el cliente cerraba el widget; al recargar se perdía el contexto (el pedido pendiente solo se retomaba con `?id=`, el regreso de PSE) y el cliente tenía que usar «Buscar mi pedido».
+
+### 30.3 La solución (solo `index.html`, sin servidor ni SQL)
+* `vigilarPago(pedido)`: mientras el widget está abierto se consulta cada 4 s el RPC público `seguimiento(token)`, que solo devuelve el pedido cuando ya no está en `pendiente_pago`. Con `pagado_en` se cierra el widget (se quitan sus capas `.waybox-*`) y se muestra «¡Pedido confirmado!». Tope de 15 minutos; al volver a la pestaña (`visibilitychange`) se consulta de inmediato.
+* `reanudarPagoPendiente()` (al abrir la página, sin `?id=`): un pago de hace menos de 15 minutos (la hora va dentro de la referencia `PED-<ms>-…`) se retoma y, si sigue sin aprobar, avisa «Estamos confirmando tu pago… no vuelvas a pagar»; uno más viejo se descarta sin avisos.
+* `pagoConfirmado()`: candado (en memoria y marcado `confirmado:true` en el navegador) para no repetir la confirmación; un aviso tardío del widget (PENDING/DECLINED/APPROVED) ya no la tapa.
+* Rechazo: se deja de vigilar y se borra el pedido pendiente (el carrito sigue). Regreso de PSE (`?id=`): solo vale si la transacción es la de **este** pedido (`reference`); si vuelve PENDING se sigue vigilando.
+* Pruebas: `front.mjs` escenario 6c (229 en total), 12 mutaciones nuevas en `mutaciones-front.mjs` (una declarada equivalente: el tope de 15 min, solo ahorra consultas). Se arregló además `mutaciones-front.mjs`, que no copiaba `opciones-texto.js` y no arrancaba desde la parte B de las opciones. Esperado de vista previa regenerado a propósito.
+
+### 30.4 Revisión de Opus 5.5 (High)
+Sin huecos de seguridad (la confirmación solo sale si el servidor dice pagado; el token ya se guardaba antes). Hallazgos aplicados: 1 (un pedido pagado y viejo reabría la confirmación en cada visita: ahora se marca y caduca), 2 (aviso tardío tapaba la confirmación), 3 (el regreso `?id=` no comparaba la referencia; ya existía antes), 4 (tras un rechazo la recarga decía «estamos confirmando»). Teórico y no resuelto: si Wompi cambia sus clases `.waybox-*` el widget no se cierra solo (la confirmación podría quedar detrás); se detectaría en la próxima prueba real.
+
+### 30.5 Pendientes de esta prueba
+* Devolver los $2.000 desde el panel de Wompi (hecho por Maiken o con su sí explícito) y anotar el reembolso en Rivo si se desea.
+* Devolver el demo a `wompi_modo=test` y el precio del Agua a $3.000 (los cambió Maiken para la prueba).
+* Repetir el pago real de punta a punta con la versión nueva (ver que el widget se cierre solo).
