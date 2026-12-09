@@ -4256,3 +4256,43 @@ Veredicto: **aprobado con cambios**, sin huecos de seguridad ni de aislamiento. 
 * [x] Prueba en vivo del cierre de caja el 2026-12-08 (Claude desde el panel como dueno): pedidos #053 (efectivo $3.000), #054 (transferencia $4.500) y #055 (datafono $4.500, cancelado). El cuadro cuadro: efectivo $3.000 + transferencia $4.500 + Wompi de prueba $62.500 = total $70.000 (el #055 no suma y sale en canceladas "devuelve la plata, la cancelaste tu"). Son pedidos de prueba (nombre PRUEBA cierre) que se conservan.
 * [ ] Pendiente: impresion de un ticket tras la guardia (panel con la termica) y probar con un cajero.
 * Detalle de texto: "1 venta hechas en modo de prueba" (concordancia) en historial.html. Línea base de pruebas tras este paso: ver la sección 8 del traspaso + sql23 33, sql24 28, antimarco 8, panel (466 + 7 del escenario 20).
+
+
+---
+
+## 29. Paso 3 de producción: modo de cobro fijado por el servidor y límite de peticiones
+
+*Escrito el 2026-12-08. Revisión adversaria con Opus 5.5 (High) hecha: 29.5.*
+
+### 29.1 Modo de cobro (cierra H9 / P1 de las secciones 13 y 22)
+
+* **En la base** (hecho por Maiken con `supabase/cargar-secretos.mjs`, `WOMPI_MODO=test`, «Guardado y verificado»): `restaurante_secretos.otros.wompi_modo = 'test'` para `taqueiros`. Antes no estaba fijado en ningún restaurante (respaldo 2026-12-09_00-40-07). `prueba-ensayo-basico` no cobra (plan Básico) y se queda sin fijar.
+* **En el código** (`api/_restaurante.js`, `modoDePago`): ya no existe un modo «abierto». Devuelve el `wompi_modo` de la base si es `test` o `produccion`; si no, **Taqueiros siempre `test`** y cualquier otro restaurante `null` (sin pagos). Antes, sin `wompi_modo`, Taqueiros aceptaba el `modo` que mandara el cuerpo de `/api/crear-pedido` y `/api/generar-firma` (un cliente podía pedir «produccion»). `crear-pedido` y `generar-firma` siguen recibiendo el campo `modo` y lo ignoran, para no cambiar su contrato. La página no cambia: ya tomaba el modo de `/api/restaurante`.
+* **Fail-safe:** si al salir a producción real alguien olvida fijar `wompi_modo = 'produccion'`, el restaurante queda cobrando en prueba (no hay plata real en riesgo), nunca al revés.
+* **Pruebas** (`escenarios-servidor.mjs`, 281 de 281): `modoDePago` exige que el navegador nunca elija; pedir «produccion» en Taqueiros crea el pedido con `wompi_ambiente = 'test'`, lo firma con el secreto de **prueba** (y con solo el secreto de producción responde 500 y no deja pedido); un pedido viejo marcado `prod` no se firma (409) ni se aprueba con un evento de prueba. `mutaciones-servidor.mjs`: dos mutaciones nuevas detectadas (cualquier restaurante cobra en prueba; el navegador vuelve a elegir) y la de `_publico.js` pasa a *equivalente* (el parámetro se ignora).
+* **Para cobrar de verdad** (paso 6): cargar las llaves de producción y fijar `WOMPI_MODO=produccion` (por la pantalla de superadmin o `cargar-secretos.mjs`); los pedidos `test` que queden pendientes no se podrán firmar ni aprobar (409 / evento ignorado).
+
+### 29.2 Límite de peticiones (docs 18.3-C, opción 1: Firewall de Vercel, sin código)
+
+El plan Hobby trae **1 regla de rate limit** (0 de 1 usada antes). Regla publicada el 2026-12-08, `rule_limite_crear_pedido_y_generar_firma_por_ip`:
+* Si `Request Path` **es cualquiera de** `/api/crear-pedido`, `/api/generar-firma`, `/api/crear-pedido.js`, `/api/generar-firma.js` → *Fixed Window*, 60 s, **20 peticiones por IP** → `429 Too Many Requests`.
+* Elegí 20 (no los 10 de la propuesta) para un local con wifi compartida; la caja del mostrador entra por `/api/crear-pedido` y queda cubierta.
+* **Verificado en vivo:** 20 llamadas pasan (400, van vacías) y desde la 21 llega 429; `/api/estado`, `/api/menu` y demás no se limitan. Las variantes `/api/crear-pedido/`, `/api/crear%2Dpedido`, `/api/crear-pedido?x=1` y `/API/crear-pedido` también dan 429 (Vercel normaliza); `/api//crear-pedido` redirige (308) a la ruta normal. **`/api/crear-pedido.js` y `/api/generar-firma.js` SÍ llegaban a la función (405) y no estaban cubiertas** (hallazgo 1 de Opus): se agregaron a la regla y se comprobó que ya dan 429.
+* **No cubre** (a propósito): el webhook de Wompi (bloquearlo haría perder pagos) ni lo que va directo a Supabase (`buscar_mis_pedidos`, seguimiento).
+* La regla **no está en el repositorio**: se ve en Vercel → proyecto → Firewall → Rules. Revisarla si cambia el plan o el proyecto.
+* Límites conocidos: es un freno anti-inundación, no una defensa fuerte (ventana fija: ~40 peticiones en el cruce de dos ventanas; si Vercel cuenta cada IPv6 completa, un atacante con un /64 rota direcciones). Queda el tope por restaurante (300 por 10 min, propuesta 18.3-C opción 3) sin implementar: necesitaría tabla y función en Supabase.
+
+### 29.3 P2 (variables de Vercel)
+
+Revisado el 2026-12-08 en el panel: `SUPABASE_SERVICE_ROLE_KEY`, `CALLMEBOT_*`, `CRON_SECRET`, `SUPABASE_URL`, `WOMPI_EVENTS_SECRET_TEST` y `WOMPI_INTEGRITY_SECRET_TEST` están **solo en Production**; solo `SUPABASE_PUBLISHABLE_KEY` (pública) está en los tres entornos. No hay variables `WOMPI_*_PROD`. Falta confirmar que `RESTAURANTE_POR_PARAMETRO` no esté en Preview (no aparece en la lista).
+
+### 29.4 Revisión de Opus: pendientes recomendados (no obligatorios)
+
+* **Mensaje de 429:** el 429 de Vercel no trae JSON; `index.html` y `panel-mostrador.js` muestran su error genérico. Poner «Demasiados intentos, espera un minuto» (sin excluir de la regla a quien traiga `Authorization`: sería un bypass).
+* Un cajero o clientes tras la misma IP compartida (CGNAT) suman en el mismo contador; el contador es por proyecto, no por restaurante. Revisar el tope cuando haya más restaurantes.
+* `generar-firma` no la llama ninguna página (comentario de `generar-firma.js:15`): se le podría poner un tope más bajo.
+* Nominatim (`_ubicacion.js`) recibe llamadas desde `crear-pedido`; su política es 1 por segundo.
+
+### 29.5 Veredicto de la revisión adversaria (Opus 5.5, High)
+
+**Aprobado con cambios.** Cambio de código correcto y a prueba de olvidos; nada más dependía del comportamiento viejo (index, pedido, panel, cron, reembolso, superadmin, mostrador, cierre de caja); no hay camino para producción forzada ni para aprobar un pedido real con tarjeta de prueba. Cambios obligatorios, ya hechos: (1) cubrir las rutas `.js` en la regla; (2) corregir los comentarios desactualizados en `webhook-wompi.js` y `crear-pedido.js`. Hecho también: la prueba del pedido viejo `prod` exige 409 en `generar-firma`.
