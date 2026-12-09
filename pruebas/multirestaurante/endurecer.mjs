@@ -604,7 +604,8 @@ if (esPrincipal) {
       r = await rest(tD, 'POST', '/rest/v1/miembros', { user_id: cId, restaurante_id: TAQ, rol: 'dueno' });
       prueba('REST: el dueno NO inserta miembros (403)', r.status === 403, JSON.stringify(r));
       r = await rest(tC, 'PATCH', `/rest/v1/miembros?user_id=eq.${cId}`, { rol: 'dueno' });
-      prueba('REST: el cajero NO se sube a dueno (0 filas)', r.status === 200 && r.json.length === 0, JSON.stringify(r));
+      // Con el SQL 23 la base ya ni deja intentarlo (403, sin permiso de escritura sobre miembros); sin el 23 eran 0 filas.
+      prueba('REST: el cajero NO se sube a dueno (0 filas, o 403 con el SQL 23)', (r.status === 200 && r.json.length === 0) || r.status === 403, JSON.stringify(r));
       r = await rest(tD, 'POST', '/rest/v1/superadmins', { user_id: dId });
       prueba('REST: el dueno NO se hace superadmin (403)', r.status === 403, JSON.stringify(r));
       r = await rest(tD, 'PATCH', `/rest/v1/configuracion?restaurante_id=eq.${TAQ}`, { hora_corte_jornada: '07:00:00' });
